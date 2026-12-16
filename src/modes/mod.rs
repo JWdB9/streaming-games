@@ -9,20 +9,23 @@ use crate::game::{Dict, Rng};
 
 pub mod anagram;
 pub mod guess;
+pub mod search;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GameKind {
     Anagram,
     WordGuess,
+    WordSearch,
 }
 
 impl GameKind {
-    pub const ALL: [GameKind; 2] = [GameKind::Anagram, GameKind::WordGuess];
+    pub const ALL: [GameKind; 3] = [GameKind::Anagram, GameKind::WordGuess, GameKind::WordSearch];
 
     pub fn name(self) -> &'static str {
         match self {
             GameKind::Anagram => "Anagram",
             GameKind::WordGuess => "Word Guess",
+            GameKind::WordSearch => "Word Search",
         }
     }
 
@@ -90,5 +93,6 @@ pub fn new_round(kind: GameKind, dict: &Dict, rng: &mut Rng, cfg: &RoundCfg) -> 
     match kind {
         GameKind::Anagram => anagram::Anagram::new(dict, rng, cfg).map(|m| Box::new(m) as Box<dyn Mode>),
         GameKind::WordGuess => guess::WordGuess::new(dict, rng, cfg).map(|m| Box::new(m) as Box<dyn Mode>),
+        GameKind::WordSearch => search::WordSearch::new(dict, rng, cfg).map(|m| Box::new(m) as Box<dyn Mode>),
     }
 }

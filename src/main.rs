@@ -260,7 +260,7 @@ impl App {
     /// Game mode dropdown; picking another game starts a new round of it.
     fn game_combo(&mut self, ui: &mut egui::Ui) {
         let before = self.settings.game.clone();
-        egui::ComboBox::from_id_salt("game_top").selected_text(&self.settings.game).width(100.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("game_top").selected_text(&self.settings.game).width(110.0).show_ui(ui, |ui| {
             for k in GameKind::ALL {
                 ui.selectable_value(&mut self.settings.game, k.name().to_string(), k.name());
             }
