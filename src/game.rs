@@ -1,7 +1,5 @@
 //! Word list and round logic.
 
-use std::time::{Duration, Instant};
-
 /// a–z plus ñ. Inside the game ñ is stored as '{' (the byte after 'z'), so every letter
 /// is one byte; `show` turns it back into Ñ for the screen.
 type Counts = [u8; 27];
@@ -75,6 +73,20 @@ impl Dict {
 
     pub fn len(&self) -> usize {
         self.words.len()
+    }
+
+    /// All words of `len` letters.
+    pub fn words_of_len(&self, len: usize) -> Vec<&str> {
+        self.words.iter().filter(|w| w.len() == len).map(String::as_str).collect()
+    }
+
+    /// Words of `len` letters that may be the secret/scrambled word (the scramble list if set).
+    pub fn base_words_of_len(&self, len: usize) -> Vec<&str> {
+        if self.base.is_empty() {
+            self.words_of_len(len)
+        } else {
+            self.base.iter().map(|&i| self.words[i].as_str()).filter(|w| w.len() == len).collect()
+        }
     }
 
     /// Limits base words to those in a list of common words (one per line).
@@ -155,96 +167,5 @@ impl Rng {
             let j = self.below(i + 1);
             v.swap(i, j);
         }
-    }
-}
-
-pub struct Found {
-    pub user: String,
-    pub color: [u8; 3],
-}
-
-pub struct Answer {
-    pub word: String,
-    pub found: Option<Found>,
-    /// Letters shown as hints (from the start of the word).
-    pub hint: usize,
-}
-
-pub struct Round {
-    pub base: String,
-    pub letters: Vec<char>,
-    pub answers: Vec<Answer>,
-    pub started: Instant,
-    pub duration: Duration,
-    pub hints_given: u32,
-    pub last_shuffle: Instant,
-}
-
-pub enum GuessResult {
-    New { points: u32, word: String, full: bool },
-    Already,
-    Miss,
-}
-
-impl Round {
-    pub fn new(base: String, answers: Vec<String>, duration: Duration, rng: &mut Rng) -> Round {
-        let mut letters: Vec<char> = base.chars().collect();
-        // Never show the base word itself in order.
-        for _ in 0..10 {
-            rng.shuffle(&mut letters);
-            if letters.iter().collect::<String>() != base {
-                break;
-            }
-        }
-        let answers = answers.into_iter().map(|word| Answer { word, found: None, hint: 0 }).collect();
-        Round { base, letters, answers, started: Instant::now(), duration, hints_given: 0, last_shuffle: Instant::now() }
-    }
-
-    pub fn remaining(&self) -> Duration {
-        self.duration.saturating_sub(self.started.elapsed())
-    }
-
-    pub fn found_count(&self) -> usize {
-        self.answers.iter().filter(|a| a.found.is_some()).count()
-    }
-
-    pub fn all_found(&self) -> bool {
-        self.answers.iter().all(|a| a.found.is_some())
-    }
-
-    pub fn guess(&mut self, word: &str, user: &str, color: [u8; 3]) -> GuessResult {
-        let base_len = self.base.len();
-        match self.answers.iter_mut().find(|a| a.word == word) {
-            Some(a) if a.found.is_some() => GuessResult::Already,
-            Some(a) => {
-                a.found = Some(Found { user: user.to_string(), color });
-                let full = a.word.len() == base_len;
-                let len = a.word.len() as u32;
-                // Longer words are worth more; using every letter doubles it.
-                let points = if full { len * 2 } else { len };
-                GuessResult::New { points, word: a.word.clone(), full }
-            }
-            None => GuessResult::Miss,
-        }
-    }
-
-    /// Reveals one more letter of a random unfound word (never completing it).
-    pub fn give_hint(&mut self, rng: &mut Rng) {
-        let open: Vec<usize> = (0..self.answers.len())
-            .filter(|&i| self.answers[i].found.is_none() && self.answers[i].hint + 1 < self.answers[i].word.len())
-            .collect();
-        if !open.is_empty() {
-            // Prefer the longest words: they are the hardest.
-            let max = open.iter().map(|&i| self.answers[i].word.len()).max().unwrap_or(0);
-            let longest: Vec<usize> = open.into_iter().filter(|&i| self.answers[i].word.len() == max).collect();
-            let i = longest[rng.below(longest.len())];
-            self.answers[i].hint += 1;
-        }
-        self.hints_given += 1;
-    }
-
-    pub fn shuffle(&mut self, rng: &mut Rng) {
-        rng.shuffle(&mut self.letters);
-        self.last_shuffle = Instant::now();
     }
 }

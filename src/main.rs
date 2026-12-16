@@ -2,6 +2,8 @@
 
 mod game;
 mod kick;
+mod modes;
+mod style;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -10,24 +12,15 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Vec2};
 use serde::{Deserialize, Serialize};
 
-use game::{Dict, GuessResult, Rng, Round};
-
-// Palette: #D60B52 deep pink, #EA4C8C pink, #401134 plum, #FFFFFF white
-// (plus darker/lighter shades of the plum for panels and empty slots).
-const RED: Color32 = Color32::from_rgb(0xD6, 0x0B, 0x52);
-const PINK: Color32 = Color32::from_rgb(0xEA, 0x4C, 0x8C);
-const PLUM: Color32 = Color32::from_rgb(0x40, 0x11, 0x34);
-const BG: Color32 = PLUM;
-const PANEL: Color32 = Color32::from_rgb(0x2E, 0x0B, 0x25);
-const TILE: Color32 = Color32::WHITE;
-const TILE_TEXT: Color32 = PLUM;
-const SLOT: Color32 = Color32::from_rgb(0x5A, 0x1D, 0x4C);
-const ACCENT: Color32 = PINK;
-const MUTED: Color32 = Color32::from_rgb(0xC9, 0xA0, 0xBC);
+use game::{Dict, Rng};
+use modes::{GameKind, Guess, Mode, RoundCfg};
+use style::*;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 struct Settings {
+    /// Game mode name (GameKind::name).
+    game: String,
     channel: String,
     chatroom_id: u64,
     /// Name from WORD_SETS, or "Custom" for the two paths below.
@@ -52,6 +45,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            game: GameKind::Anagram.name().into(),
             channel: "mercedes456".into(),
             chatroom_id: 0,
             word_set: WORD_SETS[0].0.into(),
@@ -136,7 +130,11 @@ struct App {
     dict: Option<Dict>,
     dict_msg: String,
     rng: Rng,
-    round: Option<Round>,
+    round: Option<Box<dyn Mode>>,
+    round_started: Instant,
+    round_duration: Duration,
+    /// Self-test guesses already sent this round.
+    selftest_sent: bool,
     phase: Phase,
     level: u32,
     scores: HashMap<String, Score>,
@@ -193,6 +191,9 @@ impl App {
             dict_msg: String::new(),
             rng: Rng::new(),
             round: None,
+            round_started: Instant::now(),
+            round_duration: Duration::from_secs(120),
+            selftest_sent: false,
             phase: Phase::Idle,
             level: 1,
             scores: HashMap::new(),
@@ -256,6 +257,20 @@ impl App {
         self.kick_status = "Not connected".into();
     }
 
+    /// Game mode dropdown; picking another game starts a new round of it.
+    fn game_combo(&mut self, ui: &mut egui::Ui) {
+        let before = self.settings.game.clone();
+        egui::ComboBox::from_id_salt("game_top").selected_text(&self.settings.game).width(100.0).show_ui(ui, |ui| {
+            for k in GameKind::ALL {
+                ui.selectable_value(&mut self.settings.game, k.name().to_string(), k.name());
+            }
+        });
+        if self.settings.game != before {
+            self.save_settings();
+            self.start_round();
+        }
+    }
+
     /// Word list dropdown; picking another set loads it and starts a new round.
     fn word_set_combo(&mut self, ui: &mut egui::Ui, id: &str, width: f32) {
         let before = self.settings.word_set.clone();
@@ -286,9 +301,8 @@ impl App {
         self.start_round();
     }
 
-    fn base_len(&self) -> usize {
-        let s = &self.settings;
-        (s.start_len + (self.level as usize - 1) / 2).min(s.max_len.max(s.start_len))
+    fn round_remaining(&self) -> Duration {
+        self.round_duration.saturating_sub(self.round_started.elapsed())
     }
 
     fn start_round(&mut self) {
@@ -296,21 +310,23 @@ impl App {
             self.phase = Phase::Idle;
             return;
         };
-        let min_len = self.settings.min_len.max(3);
-        let mut len = self.base_len().max(min_len);
-        let mut made = None;
-        // Fall back to other lengths if the list has no good word of this length.
-        for _ in 0..6 {
-            made = dict.make_round(&mut self.rng, len, min_len, 40);
-            if made.is_some() {
-                break;
-            }
-            len = if len > min_len + 1 { len - 1 } else { len + 2 };
-        }
-        match made {
-            Some((base, answers)) => {
-                self.round = Some(Round::new(base, answers, Duration::from_secs(self.settings.round_secs.max(15)), &mut self.rng));
+        let st = &self.settings;
+        let cfg = RoundCfg {
+            level: self.level,
+            min_len: st.min_len,
+            start_len: st.start_len,
+            max_len: st.max_len,
+            hint_secs: st.hint_secs,
+            shuffle_secs: st.shuffle_secs,
+            pass_percent: st.pass_percent,
+        };
+        match modes::new_round(GameKind::from_name(&st.game), dict, &mut self.rng, &cfg) {
+            Some(m) => {
+                self.round = Some(m);
+                self.round_started = Instant::now();
+                self.round_duration = Duration::from_secs(self.settings.round_secs.max(15));
                 self.round_scores.clear();
+                self.selftest_sent = false;
                 self.phase = Phase::Playing;
             }
             None => {
@@ -322,8 +338,7 @@ impl App {
 
     fn end_round(&mut self) {
         let Some(r) = &self.round else { return };
-        let need = goal(r.answers.len(), self.settings.pass_percent);
-        let passed = r.found_count() >= need;
+        let passed = r.passed();
         if passed {
             self.level += 1;
         }
@@ -333,31 +348,35 @@ impl App {
     fn handle_chat(&mut self, user: String, color: [u8; 3], text: String) {
         let mut kind = FeedKind::Chat;
         if matches!(self.phase, Phase::Playing) {
+            let time_left = self.round_remaining().as_secs_f32() / self.round_duration.as_secs_f32().max(1.0);
             if let Some(r) = &mut self.round {
                 for token in strip_emotes(&text).split(|c: char| !c.is_alphabetic()) {
                     let Some(w) = game::normalize(token) else { continue };
-                    if w.len() < 3 {
+                    if w.is_empty() {
                         continue;
                     }
-                    match r.guess(&w, &user, color) {
-                        GuessResult::New { points, word, full } => {
+                    match r.guess(&w, &user, color, time_left) {
+                        Guess::New { points, counts_word, banner } => {
                             for map in [&mut self.scores, &mut self.round_scores] {
                                 let s = map.entry(user.clone()).or_default();
                                 s.points += points;
-                                s.words += 1;
+                                s.words += counts_word as u32;
                                 s.color = color;
                             }
-                            kind = FeedKind::Correct(points);
-                            if full {
-                                self.banner = Some((format!("{user} found the full word {}!", game::show_word(&word)), PINK, Instant::now()));
+                            kind = match kind {
+                                FeedKind::Correct(p) => FeedKind::Correct(p + points),
+                                _ => FeedKind::Correct(points),
+                            };
+                            if let Some(b) = banner {
+                                self.banner = Some((b, PINK, Instant::now()));
                             }
                         }
-                        GuessResult::Already => {
+                        Guess::Already => {
                             if matches!(kind, FeedKind::Chat) {
                                 kind = FeedKind::Already;
                             }
                         }
-                        GuessResult::Miss => {}
+                        Guess::Miss => {}
                     }
                 }
             }
@@ -399,11 +418,11 @@ impl App {
         }
 
         // ANAGRAMFINDER_SELFTEST=1: fake chat guesses, for testing without a live chat.
-        if self.selftest && matches!(self.phase, Phase::Playing) {
+        if self.selftest && !self.selftest_sent && matches!(self.phase, Phase::Playing) && self.round_started.elapsed() > Duration::from_secs(2) {
             if let Some(r) = &self.round {
-                if r.started.elapsed() > Duration::from_secs(2) && r.found_count() == 0 {
-                    let mut guesses: Vec<String> = r.answers.iter().step_by(3).map(|a| a.word.clone()).collect();
-                    guesses.push(r.base.clone());
+                self.selftest_sent = true;
+                {
+                    let guesses = r.selftest_guesses();
                     for (i, g) in guesses.into_iter().enumerate() {
                         let user = ["alice", "bob_the_builder", "chatfan99"][i % 3].to_string();
                         let c = name_color(&user);
@@ -417,16 +436,12 @@ impl App {
         // Round timing.
         match self.phase {
             Phase::Playing => {
-                let (shuffle_secs, hint_secs) = (self.settings.shuffle_secs, self.settings.hint_secs);
+                let elapsed = self.round_started.elapsed();
+                let out_of_time = self.round_remaining().is_zero();
                 let mut over = false;
                 if let Some(r) = &mut self.round {
-                    if shuffle_secs > 0 && r.last_shuffle.elapsed() >= Duration::from_secs(shuffle_secs) {
-                        r.shuffle(&mut self.rng);
-                    }
-                    if hint_secs > 0 && r.started.elapsed().as_secs() / hint_secs > r.hints_given as u64 {
-                        r.give_hint(&mut self.rng);
-                    }
-                    over = r.remaining().is_zero() || r.all_found();
+                    r.tick(elapsed, &mut self.rng);
+                    over = out_of_time || r.complete();
                 }
                 if over {
                     self.end_round();
@@ -457,16 +472,16 @@ impl App {
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("ROUND {} / {}", self.round_no, self.settings.rounds_per_game.max(1))).size(26.0).strong().color(Color32::WHITE));
-                ui.add_space(16.0);
-                ui.label(RichText::new(format!("LEVEL {}", self.level)).size(26.0).strong().color(PINK));
-                ui.add_space(20.0);
+                ui.label(RichText::new(format!("ROUND {} / {}", self.round_no, self.settings.rounds_per_game.max(1))).size(24.0).strong().color(Color32::WHITE));
+                ui.add_space(12.0);
+                ui.label(RichText::new(format!("LEVEL {}", self.level)).size(24.0).strong().color(PINK));
+                ui.add_space(14.0);
                 if let (Phase::Playing | Phase::Results { .. }, Some(r)) = (&self.phase, &self.round) {
-                    let need = goal(r.answers.len(), self.settings.pass_percent);
-                    let found = r.found_count();
-                    let col = if found >= need { ACCENT } else { Color32::WHITE };
-                    ui.label(RichText::new(format!("{found} / {} words", r.answers.len())).size(22.0).color(col));
-                    ui.label(RichText::new(format!("  (goal {need})")).size(16.0).color(MUTED));
+                    let p = r.progress();
+                    ui.label(RichText::new(p.text).size(20.0).color(if p.met { ACCENT } else { Color32::WHITE }));
+                    if let Some(g) = p.goal {
+                        ui.label(RichText::new(format!(" {g}")).size(15.0).color(MUTED));
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.show_controls { "Hide controls" } else { "Controls" };
@@ -488,11 +503,12 @@ impl App {
                     if ui.add_enabled(playing, egui::Button::new("End round")).on_hover_text("Stop this round and show the results").clicked() {
                         self.end_round();
                     }
-                    self.word_set_combo(ui, "word_set_top", 180.0);
+                    self.word_set_combo(ui, "word_set_top", 160.0);
+                    self.game_combo(ui);
                     let before = self.settings.rounds_per_game;
                     egui::ComboBox::from_id_salt("rounds_top")
                         .selected_text(format!("{} rounds", self.settings.rounds_per_game))
-                        .width(90.0)
+                        .width(80.0)
                         .show_ui(ui, |ui| {
                             for n in 1..=10u32 {
                                 let label = if n == 1 { "1 round".to_string() } else { format!("{n} rounds") };
@@ -510,15 +526,15 @@ impl App {
                     ui.painter().circle_filled(r.center(), 7.0, dot);
                     resp.on_hover_text(&self.kick_status);
                     ui.add_space(10.0);
-                    if let (Phase::Playing, Some(r)) = (&self.phase, &self.round) {
-                        let rem = r.remaining().as_secs();
+                    if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
+                        let rem = self.round_remaining().as_secs();
                         let col = if rem <= 10 { PINK } else { Color32::WHITE };
                         ui.label(RichText::new(format!("{}:{:02}", rem / 60, rem % 60)).size(26.0).strong().color(col));
                     }
                 });
             });
-            if let (Phase::Playing, Some(r)) = (&self.phase, &self.round) {
-                let frac = r.remaining().as_secs_f32() / r.duration.as_secs_f32();
+            if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
+                let frac = self.round_remaining().as_secs_f32() / self.round_duration.as_secs_f32().max(1.0);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
                 ui.painter().rect_filled(rect, 3.0, SLOT);
                 let mut fill = rect;
@@ -599,8 +615,7 @@ impl App {
                 }
                 if ui.button("Hint").clicked() {
                     if let Some(r) = &mut self.round {
-                        r.give_hint(&mut self.rng);
-                        r.hints_given -= 1; // a manual hint does not move the timed ones
+                        r.hint(&mut self.rng);
                     }
                 }
                 if ui.button("End round").clicked() && matches!(self.phase, Phase::Playing) {
@@ -725,27 +740,12 @@ impl App {
             let area = ui.available_rect_before_wrap();
             let results = matches!(self.phase, Phase::Results { .. });
 
-            // Letter tiles.
-            let n = r.letters.len() as f32;
-            let tile = ((area.width() - 40.0) / (n * 1.15)).min(90.0).max(30.0);
-            let gap = tile * 0.15;
-            let row_w = n * tile + (n - 1.0) * gap;
-            let mut x = area.center().x - row_w / 2.0;
-            let y = area.top();
-            let letters: Vec<char> = if results { r.base.chars().collect() } else { r.letters.clone() };
-            for c in &letters {
-                let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(tile));
-                painter.rect_filled(rect.translate(Vec2::new(0.0, 4.0)), tile * 0.18, RED);
-                painter.rect_filled(rect, tile * 0.18, if results { PINK } else { TILE });
-                painter.text(rect.center(), Align2::CENTER_CENTER, game::show(*c), FontId::proportional(tile * 0.62), TILE_TEXT);
-                x += tile + gap;
-            }
+            // Big tile row (the mode decides what it shows).
+            let mut msg_y = r.draw_top(&painter, area, results) + 18.0;
 
             // Banner / results line.
-            let mut msg_y = y + tile + 18.0;
             let banner_text = match &self.phase {
-                Phase::Results { passed: true, .. } => Some((format!("LEVEL PASSED! Next: level {}", self.level), ACCENT)),
-                Phase::Results { passed: false, .. } => Some(("Not enough words, try this level again".to_string(), Color32::WHITE)),
+                Phase::Results { passed, .. } => Some((r.result_banner(*passed, self.level), if *passed { ACCENT } else { Color32::WHITE })),
                 _ => self.banner.as_ref().filter(|b| b.2.elapsed() < Duration::from_secs(5)).map(|b| (b.0.clone(), b.1)),
             };
             if let Some((t, c)) = banner_text {
@@ -758,7 +758,7 @@ impl App {
                     painter.text(
                         Pos2::new(area.center().x, msg_y + 40.0),
                         Align2::CENTER_CENTER,
-                        format!("Round MVP: {name} ({} words, {} pts)", s.words, s.points),
+                        format!("Round MVP: {name} ({} {}, {} pts)", s.words, if s.words == 1 { "word" } else { "words" }, s.points),
                         FontId::proportional(18.0),
                         rgb(s.color),
                     );
@@ -766,82 +766,11 @@ impl App {
                 msg_y += 30.0;
             }
 
-            // Answer slots: find the largest box size at which everything fits.
-            let top = msg_y + 40.0;
-            let space = Rect::from_min_max(Pos2::new(area.left(), top), area.max);
-            let words: Vec<usize> = r.answers.iter().map(|a| a.word.len()).collect();
-            let mut s = 34.0;
-            let layout = loop {
-                let l = layout_slots(&words, s, space.width());
-                if l.1 <= space.height() || s <= 12.0 {
-                    break l;
-                }
-                s -= 1.0;
-            };
-            let (positions, _) = layout;
-            for (a, p) in r.answers.iter().zip(positions) {
-                let origin = space.min + p;
-                for (i, ch) in a.word.chars().enumerate() {
-                    let rect = Rect::from_min_size(origin + Vec2::new(i as f32 * (s + 2.0), 0.0), Vec2::splat(s));
-                    let (fill, text) = match (&a.found, results) {
-                        (Some(_), _) => (RED, Some((ch, Color32::WHITE))),
-                        (None, true) => (SLOT, Some((ch, PINK))),
-                        (None, false) if i < a.hint => (SLOT, Some((ch, PINK))),
-                        _ => (SLOT, None),
-                    };
-                    painter.rect_filled(rect, s * 0.15, fill);
-                    if let Some((c, col)) = text {
-                        painter.text(rect.center(), Align2::CENTER_CENTER, game::show(c), FontId::proportional(s * 0.6), col);
-                    }
-                }
-                if let Some(f) = &a.found {
-                    painter.text(
-                        origin + Vec2::new(0.0, s + 1.0),
-                        Align2::LEFT_TOP,
-                        truncate(&f.user, a.word.len() * 2),
-                        FontId::proportional((s * 0.38).max(9.0)),
-                        rgb(f.color),
-                    );
-                }
-            }
+            // The rest of the play area.
+            let space = Rect::from_min_max(Pos2::new(area.left(), msg_y + 40.0), area.max);
+            r.draw_body(&painter, space, results);
         });
     }
-}
-
-/// Flows words left to right; returns each word's offset and the total height.
-fn layout_slots(lens: &[usize], s: f32, width: f32) -> (Vec<Vec2>, f32) {
-    let row_h = s + s * 0.45 + 8.0;
-    let gap = s * 0.8;
-    let (mut x, mut y) = (0.0, 0.0);
-    let mut out = Vec::with_capacity(lens.len());
-    let mut prev_len = 0;
-    for &l in lens {
-        let w = l as f32 * (s + 2.0);
-        // Start a new row for a new word length (keeps lengths grouped) or when full.
-        if x > 0.0 && (x + w > width || l != prev_len) {
-            x = 0.0;
-            y += row_h;
-        }
-        out.push(Vec2::new(x, y));
-        x += w + gap;
-        prev_len = l;
-    }
-    // Center each row.
-    let mut i = 0;
-    while i < out.len() {
-        let y = out[i].y;
-        let mut j = i;
-        while j < out.len() && out[j].y == y {
-            j += 1;
-        }
-        let right = out[j - 1].x + lens[j - 1] as f32 * (s + 2.0);
-        let shift = ((width - right) / 2.0).max(0.0);
-        for p in &mut out[i..j] {
-            p.x += shift;
-        }
-        i = j;
-    }
-    (out, y + row_h)
 }
 
 /// True if `user` is in the comma-separated `list` (case and a leading @ ignored).
@@ -886,18 +815,6 @@ fn strip_emotes(text: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-fn goal(total: usize, pct: u32) -> usize {
-    ((total as u32 * pct).div_ceil(100) as usize).max(1).min(total)
-}
-
-fn truncate(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n.saturating_sub(1)).collect::<String>() + "…" }
-}
-
-fn rgb(c: [u8; 3]) -> Color32 {
-    Color32::from_rgb(c[0], c[1], c[2])
 }
 
 fn parse_hex(s: &str) -> Option<[u8; 3]> {
