@@ -1,16 +1,20 @@
-Anagram Finder - word list sources (the lists are in the lists folder)
+Streaming Games - word list sources (the lists are in the lists folder)
 
-words.txt            ENABLE word list (public domain), via github.com/dolph/dictionary
-base_words.txt       20k most common English words, via github.com/first20hours/google-10000-english
-words_common.txt     ENABLE words that are among the 50k most used (FrequencyWords, github.com/hermitdave/FrequencyWords)
-words_es.txt,        Spanish: FrequencyWords es_50k (github.com/hermitdave/FrequencyWords), checked against
-base_words_es.txt    github.com/words/an-array-of-spanish-words
-words_a1/a2.txt,     The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of Foreign Studies.
-base_words_a1/a2.txt Retrieved via github.com/openlanguageprofiles/olp-en-cefrj. Copyright Tono Laboratory, TUFS.
-words_b1.txt etc.     English B1: same CEFR-J Wordlist source as A1/A2.
-words_es_a1/a2/b1    Spanish levels: approximated by word frequency (FrequencyWords), not official CEFR lists.
-words_dirty.txt,     List of Dirty, Naughty, Obscene, and Otherwise Bad Words (github.com/LDNOOBW), CC-BY 4.0,
-base_words_dirty.txt with slurs and abuse words removed, plus assets/sexy_words.txt (own list);
-                     only the sexy words get scrambled.
+words.txt              ENABLE word list (public domain), via github.com/dolph/dictionary
+words_common.txt,      English words from ENABLE that are among the 50k most used words in
+base_words.txt         FrequencyWords (github.com/hermitdave/FrequencyWords, content CC BY-SA 4.0);
+                       base_words.txt holds the 20k most used of them (the words that get scrambled)
+words_es.txt,          Spanish: FrequencyWords es_50k (CC BY-SA 4.0), checked against
+base_words_es.txt      github.com/words/an-array-of-spanish-words
+words_a1/a2/b1.txt,    The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of
+base_words_a1/a2/b1    Foreign Studies. Retrieved via github.com/openlanguageprofiles/olp-en-cefrj.
+                       Copyright Tono Laboratory, TUFS.
+words_es_a1/a2/b1      Spanish levels: approximated by word frequency (FrequencyWords), not official CEFR lists.
+words_dirty.txt,       List of Dirty, Naughty, Obscene, and Otherwise Bad Words (github.com/LDNOOBW),
+base_words_dirty.txt   CC BY 4.0, with slurs and abuse words removed, plus assets/sexy_words.txt (own list);
+                       only the sexy words get scrambled.
+
+The word lists made from FrequencyWords are shared under the same licence, CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/).
 
 The lists are rebuilt with assets/make_lists.py, assets/make_cefr_lists.py and assets/make_level_lists.py.

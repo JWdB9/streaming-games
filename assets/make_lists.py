@@ -1,6 +1,7 @@
 # Builds the extra word lists from downloaded sources.
 # Usage: python -I make_lists.py <folder with en_50k.txt, es_50k.txt, es_dict.json> <StreamingGames\lists folder>
 #  words_common.txt   English words that are both in ENABLE (words.txt) and in the 50k most-used words
+#  base_words.txt     the 20k most-used of those (the English words that get scrambled)
 #  words_es.txt       Spanish words in the 50k most-used that are also in the Spanish dictionary
 #  base_words_es.txt  the 10k most-used of those (the ones that get scrambled)
 # Accents are dropped (canción -> cancion); ñ is kept as its own letter.
@@ -29,6 +30,13 @@ az = set("abcdefghijklmnopqrstuvwxyz")
 enable = set(l.strip() for l in open(os.path.join(out, "words.txt"), encoding="utf-8"))
 en = [w for w in freq(os.path.join(src, "en_50k.txt")) if ok(w, az) and w in enable]
 open(os.path.join(out, "words_common.txt"), "w", encoding="utf-8").write("\n".join(sorted(set(en))) + "\n")
+# The 20k most-used of those, most used first: the English words that get scrambled.
+seen_en, base_en = set(), []
+for w in en:
+    if w not in seen_en:
+        seen_en.add(w)
+        base_en.append(w)
+open(os.path.join(out, "base_words.txt"), "w", encoding="utf-8").write("\n".join(base_en[:20000]) + "\n")
 
 es_letters = az | {"ñ"}
 dictionary = set(plain(w.lower()) for w in json.load(open(os.path.join(src, "es_dict.json"), encoding="utf-8")))

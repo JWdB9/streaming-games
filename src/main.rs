@@ -44,7 +44,7 @@ struct Settings {
     hint_secs: u64,
     shuffle_secs: u64,
     auto_connect: bool,
-    /// Show the chat list under the leaderboard.
+    /// Show the chat list on the right.
     show_chat: bool,
     /// Comma-separated chat names whose messages are dropped (bots).
     ignore_users: String,
@@ -54,7 +54,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             game: GameKind::Anagram.name().into(),
-            channel: "mercedes456".into(),
+            channel: String::new(),
             chatroom_id: 0,
             twitch_channel: String::new(),
             chaturbate_url: String::new(),
@@ -228,7 +228,7 @@ impl App {
             cb: None,
             cb_status: "Not connected".into(),
             cb_connected: false,
-            show_controls: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(), // hidden at start (shown in self-test)
+            show_controls: std::env::var("SG_SHOW_CONTROLS").is_ok(), // hidden at start
             test_guess: String::new(),
             banner: None,
             selftest: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(),
