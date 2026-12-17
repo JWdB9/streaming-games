@@ -95,7 +95,7 @@ fn is_timeout(e: &tungstenite::Error) -> bool {
     matches!(e, tungstenite::Error::Io(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut))
 }
 
-const NO_ROOM: &str = "Extension connected; open your own Stripchat room in Chrome, logged in";
+const NO_ROOM: &str = "Extension connected; open (or reload) your own Stripchat room in Chrome";
 
 fn serve(stream: TcpStream, key: &str, tx: &Sender<KickEvent>, stop: &AtomicBool, ctx: &egui::Context) -> Result<(), String> {
     let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
@@ -113,8 +113,9 @@ fn serve(stream: TcpStream, key: &str, tx: &Sender<KickEvent>, stop: &AtomicBool
     let _ = ws.get_mut().set_read_timeout(Some(Duration::from_millis(200)));
     send(tx, ctx, KickEvent::Status(NO_ROOM.into()));
     let mut last_ping = Instant::now();
-    // The page says hello every 20 seconds while your room is open.
+    // The page says hello every 20 seconds while a room is open; `reading` = that is your room.
     let mut last_hello: Option<Instant> = None;
+    let mut shown = String::new();
     loop {
         if stop.load(Ordering::Relaxed) {
             let _ = ws.close(None);
@@ -127,16 +128,25 @@ fn serve(stream: TcpStream, key: &str, tx: &Sender<KickEvent>, stop: &AtomicBool
         }
         if last_hello.is_some_and(|t| t.elapsed() > Duration::from_secs(50)) {
             last_hello = None;
+            shown.clear();
             send(tx, ctx, KickEvent::Status(NO_ROOM.into()));
         }
         match ws.read() {
             Ok(Message::Text(t)) => {
                 let v: Value = serde_json::from_str(t.as_str()).unwrap_or(Value::Null);
                 match parse(&v) {
-                    Some(Incoming::Hello(room)) => {
-                        if last_hello.is_none() {
-                            send(tx, ctx, KickEvent::Status(format!("Reading Stripchat chat of {room}")));
-                            send(tx, ctx, KickEvent::Connected(0));
+                    Some(Incoming::Hello { room, me, own }) => {
+                        let status = if own {
+                            format!("Reading Stripchat chat of {room}")
+                        } else {
+                            format!("Chrome shows {room}'s room, but you are logged in as {me}: open stripchat.com/{me}")
+                        };
+                        if last_hello.is_none() || status != shown {
+                            send(tx, ctx, KickEvent::Status(status.clone()));
+                            if own {
+                                send(tx, ctx, KickEvent::Connected(0));
+                            }
+                            shown = status;
                         }
                         last_hello = Some(Instant::now());
                     }
@@ -153,7 +163,7 @@ fn serve(stream: TcpStream, key: &str, tx: &Sender<KickEvent>, stop: &AtomicBool
 }
 
 enum Incoming {
-    Hello(String),
+    Hello { room: String, me: String, own: bool },
     Chat(KickEvent),
 }
 
@@ -168,7 +178,8 @@ fn parse(v: &Value) -> Option<Incoming> {
     }
     let e = &v["ev"];
     match e["t"].as_str()? {
-        "hello" => Some(Incoming::Hello(s(&e["room"]))),
+        // Older pages sent no "own": they only said hello from your own room.
+        "hello" => Some(Incoming::Hello { room: s(&e["room"]), me: s(&e["me"]), own: e["own"].as_bool().unwrap_or(true) }),
         "chat" => {
             let (user, text) = (s(&e["user"]), s(&e["text"]));
             (!user.is_empty() && !text.is_empty()).then(|| Incoming::Chat(KickEvent::Chat { user, color: None, text }))
@@ -194,7 +205,8 @@ mod tests {
     fn parses_extension_messages() {
         assert!(matches!(one(r#"{"kind":"event","site":"sc","ev":{"t":"chat","user":"bob","text":" apple "}}"#),
             Some(Incoming::Chat(KickEvent::Chat { user, text, .. })) if user == "bob" && text == "apple"));
-        assert!(matches!(one(r#"{"kind":"event","site":"sc","ev":{"t":"hello","room":"me1","me":"me1"}}"#), Some(Incoming::Hello(r)) if r == "me1"));
+        assert!(matches!(one(r#"{"kind":"event","site":"sc","ev":{"t":"hello","room":"me1","me":"me1"}}"#), Some(Incoming::Hello { room, own: true, .. }) if room == "me1"));
+        assert!(matches!(one(r#"{"kind":"event","site":"sc","ev":{"t":"hello","room":"x","me":"me1","own":false}}"#), Some(Incoming::Hello { own: false, .. })));
         assert!(matches!(one(r#"{"kind":"event","site":"sc","ev":{"t":"tip","user":"ann","amount":5,"text":"pear"}}"#), Some(Incoming::Chat(_))));
         assert!(one(r#"{"kind":"event","site":"sc","ev":{"t":"tip","user":"ann","amount":5,"text":""}}"#).is_none());
         assert!(one(r#"{"kind":"event","site":"cb","ev":{"t":"chat","user":"x","text":"y"}}"#).is_none());

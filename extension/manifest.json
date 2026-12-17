@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Streaming Games Bridge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Passes the chat of your own open Stripchat room to the Streaming Games program on this PC. Read only.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "alarms"],

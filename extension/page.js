@@ -1,5 +1,5 @@
 // Streaming Games Bridge, page part. Runs in your own Stripchat room page
-// (stripchat.com/<you>, logged in as that model). It reads the chat that the page
+// (stripchat.com/<you>, logged in as that model; if the login can't be read, the open room). It reads the chat that the page
 // already receives from Stripchat over its own websocket and hands it to relay.js,
 // which passes it to Streaming Games. It reads only; it never sends anything to Stripchat.
 (() => {
@@ -10,8 +10,8 @@
   const post = (ev) => window.postMessage({ __sgbridge: 1, site: "sc", ev }, location.origin);
   const room = () => location.pathname.split("/")[1] || "";
   const me = { name: "" };
-  // Only your own room: the room of the logged-in model.
-  const active = () => !!me.name && lower(me.name) === lower(room());
+  // Your own room (the logged-in model's), or the open room when the login can't be read.
+  const active = () => !!room() && (!me.name || lower(me.name) === lower(room()));
 
   // ---- Listen to the page's own websocket ----
   const Native = window.WebSocket;
@@ -66,8 +66,9 @@
   async function tick() {
     try {
       if (!me.name) await whoAmI();
-      if (active()) post({ t: "hello", room: room(), me: me.name });
     } catch {}
+    // Tells Streaming Games which room this tab shows and who is logged in.
+    if (room()) post({ t: "hello", room: room(), me: me.name, own: active() });
   }
   setTimeout(tick, 3000);
   setInterval(tick, 20000);
