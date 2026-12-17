@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px system-ui, sans-serif; width: 260px; margin: 12px; background: #401134; color: #fff; }
+  h1 { font-size: 15px; margin: 0 0 10px; color: #EA4C8C; }
+  label { display: block; margin: 8px 0 3px; color: #C9A0BC; }
+  input { width: 100%; box-sizing: border-box; padding: 5px; border: 1px solid #5A1D4C; background: #2E0B25; color: #fff; border-radius: 4px; }
+  button { margin-top: 10px; padding: 6px 12px; border: 0; border-radius: 4px; background: #D60B52; color: #fff; cursor: pointer; }
+  #state { margin-top: 10px; color: #C9A0BC; }
+</style>
+</head>
+<body>
+  <h1>Streaming Games Bridge</h1>
+  <label for="key">Key (Streaming Games → Controls → Stripchat → Copy key)</label>
+  <input id="key" type="password" autocomplete="off">
+  <label for="port">Port</label>
+  <input id="port" type="number" min="1024" max="65535">
+  <button id="save">Save</button>
+  <div id="state"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

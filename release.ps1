@@ -1,4 +1,4 @@
-# Packs StreamingGames.exe, the word lists, README.txt and CREDITS.txt into
+# Packs StreamingGames.exe, the word lists, the Chrome extension (Stripchat), README.txt and CREDITS.txt into
 # release\StreamingGames-v<version>.zip (no settings.json, so no channels or tokens).
 # Run .\build.ps1 first. Usage:  .\release.ps1
 $ErrorActionPreference = 'Stop'
@@ -14,6 +14,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory "$stage\StreamingGames" | Out-Null
 Copy-Item $exe "$stage\StreamingGames\StreamingGames.exe"
 Copy-Item "$PSScriptRoot\lists" "$stage\StreamingGames\lists" -Recurse
+Copy-Item "$PSScriptRoot\extension" "$stage\StreamingGames\extension" -Recurse
 Copy-Item "$PSScriptRoot\assets\README.txt", "$PSScriptRoot\CREDITS.txt" "$stage\StreamingGames"
 
 New-Item -ItemType Directory -Force "$PSScriptRoot\release" | Out-Null

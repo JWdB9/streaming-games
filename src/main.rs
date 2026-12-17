@@ -4,6 +4,7 @@ mod game;
 mod kick;
 mod twitch;
 mod chaturbate;
+mod stripchat;
 mod modes;
 mod style;
 
@@ -29,6 +30,10 @@ struct Settings {
     twitch_channel: String,
     /// Chaturbate Events API URL (holds a private token); empty = no Chaturbate chat.
     chaturbate_url: String,
+    /// Key the Streaming Games Bridge extension must send (Stripchat chat); made on first start.
+    stripchat_key: String,
+    /// Read Stripchat chat (through the extension); remembered for "connect on start".
+    stripchat_on: bool,
     /// Name from WORD_SETS, or "Custom" for the two paths below.
     word_set: String,
     word_list: String,
@@ -58,6 +63,8 @@ impl Default for Settings {
             chatroom_id: 0,
             twitch_channel: String::new(),
             chaturbate_url: String::new(),
+            stripchat_key: String::new(),
+            stripchat_on: false,
             word_set: WORD_SETS[0].0.into(),
             word_list: "lists/words.txt".into(),
             base_list: "lists/base_words.txt".into(),
@@ -91,6 +98,11 @@ const WORD_SETS: [(&str, &str, &str); 10] = [
     ("Spanish - B1 level", "lists/words_es_b1.txt", "lists/base_words_es_b1.txt"),
 ];
 const CUSTOM: &str = "Custom";
+
+const STRIPCHAT_HELP: &str = "Stripchat chat is read from your own room page in Chrome, the same way ChatAll does it:\n\
+1. Chrome → chrome://extensions → turn on Developer mode → Load unpacked → pick the 'extension' folder (Extension folder button).\n\
+2. Press Copy key, click the Streaming Games Bridge icon in Chrome, paste the key, Save.\n\
+3. Press Connect here, and keep your own Stripchat room (stripchat.com/<you>) open in Chrome, logged in.";
 
 fn exe_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| PathBuf::from("."))
@@ -164,6 +176,9 @@ struct App {
     cb: Option<kick::KickHandle>,
     cb_status: String,
     cb_connected: bool,
+    sc: Option<kick::KickHandle>,
+    sc_status: String,
+    sc_connected: bool,
     show_controls: bool,
     test_guess: String,
     banner: Option<(String, Color32, Instant)>,
@@ -178,6 +193,10 @@ impl App {
             .unwrap_or_default();
         let mut settings = settings;
         settings.chaturbate_url = chaturbate::clean_url(&settings.chaturbate_url);
+        let new_key = settings.stripchat_key.is_empty();
+        if new_key {
+            settings.stripchat_key = stripchat::new_key();
+        }
         // A chosen word set always uses its own files (also moves old settings to lists/).
         if let Some((_, list, base)) = WORD_SETS.iter().find(|w| w.0 == settings.word_set) {
             settings.word_list = list.to_string();
@@ -228,6 +247,9 @@ impl App {
             cb: None,
             cb_status: "Not connected".into(),
             cb_connected: false,
+            sc: None,
+            sc_status: "Not connected".into(),
+            sc_connected: false,
             show_controls: std::env::var("SG_SHOW_CONTROLS").is_ok(), // hidden at start
             test_guess: String::new(),
             banner: None,
@@ -245,6 +267,12 @@ impl App {
         }
         if app.settings.auto_connect && !app.settings.chaturbate_url.trim().is_empty() {
             app.connect_cb(&cc.egui_ctx);
+        }
+        if app.settings.auto_connect && app.settings.stripchat_on {
+            app.connect_sc(&cc.egui_ctx);
+        }
+        if new_key && !app.selftest {
+            app.save_settings();
         }
         app
     }
@@ -289,6 +317,17 @@ impl App {
     fn connect_cb(&mut self, ctx: &egui::Context) {
         self.cb = Some(chaturbate::start(self.settings.chaturbate_url.clone(), ctx.clone()));
         self.cb_connected = false;
+    }
+
+    fn connect_sc(&mut self, ctx: &egui::Context) {
+        self.sc = Some(stripchat::start(self.settings.stripchat_key.clone(), ctx.clone()));
+        self.sc_connected = false;
+    }
+
+    fn disconnect_sc(&mut self) {
+        self.sc = None;
+        self.sc_connected = false;
+        self.sc_status = "Not connected".into();
     }
 
     fn disconnect_cb(&mut self) {
@@ -498,6 +537,18 @@ impl App {
                 }
             }
         }
+        if let Some(c) = &self.sc {
+            while let Ok(ev) = c.rx.try_recv() {
+                match ev {
+                    kick::KickEvent::Status(s) => {
+                        self.sc_connected = s.starts_with("Reading");
+                        self.sc_status = s;
+                    }
+                    kick::KickEvent::Connected(_) => self.sc_connected = true,
+                    chat => events.push(chat),
+                }
+            }
+        }
         for ev in events {
             match ev {
                 kick::KickEvent::Status(s) => {
@@ -602,8 +653,9 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // One dot per chat: pink = reading, grey = not connected (hover for details).
-                    // Right to left: Chaturbate, Twitch, Kick (a chat with no channel set gets no dot).
+                    // Right to left: Stripchat, Chaturbate, Twitch, Kick (a chat with no channel set gets no dot).
                     let chats = [
+                        ("S", "Stripchat", self.sc_connected, self.sc.is_some(), self.sc_status.clone()),
                         ("C", "Chaturbate", self.cb_connected, !self.settings.chaturbate_url.trim().is_empty(), self.cb_status.clone()),
                         ("T", "Twitch", self.twitch_connected, !self.settings.twitch_channel.trim().is_empty(), self.twitch_status.clone()),
                         ("K", "Kick", self.connected, true, self.kick_status.clone()),
@@ -748,6 +800,37 @@ impl App {
                             self.connect_cb(&ctx);
                         }
                         ui.label(RichText::new(truncate(&self.cb_status, 36)).color(MUTED)).on_hover_text(&self.cb_status);
+                        ui.end_row();
+                        // Stripchat: read from your own room page in Chrome by the Streaming Games Bridge extension.
+                        ui.label("Stripchat").on_hover_text(STRIPCHAT_HELP);
+                        ui.horizontal(|ui| {
+                            if ui.add_sized([70.0, 22.0], egui::Button::new("Copy key")).on_hover_text("Copies the key; paste it into the Streaming Games Bridge extension in Chrome").clicked() {
+                                ctx.copy_text(self.settings.stripchat_key.clone());
+                                self.sc_status = "Key copied: paste it in the extension (its icon in Chrome) and Save".into();
+                            }
+                            if ui.add_sized([62.0, 22.0], egui::Button::new("New key")).on_hover_text("Makes a new key; paste it into the extension again").clicked() {
+                                self.settings.stripchat_key = stripchat::new_key();
+                                changed = true;
+                                if self.sc.is_some() {
+                                    self.connect_sc(&ctx);
+                                }
+                            }
+                        });
+                        if ui.add_sized([110.0, 22.0], egui::Button::new("Extension folder")).on_hover_text(STRIPCHAT_HELP).clicked() {
+                            let _ = std::process::Command::new("explorer").arg(exe_dir().join("extension")).spawn();
+                        }
+                        if self.sc.is_some() {
+                            if ui.button("Disconnect").clicked() {
+                                self.disconnect_sc();
+                                self.settings.stripchat_on = false;
+                                changed = true;
+                            }
+                        } else if ui.button("Connect").clicked() {
+                            self.connect_sc(&ctx);
+                            self.settings.stripchat_on = true;
+                            changed = true;
+                        }
+                        ui.label(RichText::new(truncate(&self.sc_status, 36)).color(MUTED)).on_hover_text(&self.sc_status);
                         ui.end_row();
                     });
                     ui.horizontal(|ui| {

@@ -2,7 +2,7 @@
 
 Word games for live streams, where viewers play by typing in your chat. It's a standalone Windows 64-bit program written in Rust (egui), with no installation needed.
 
-**Download:** the latest ZIP is under [Releases](https://github.com/JWdB9/streaming-games/releases/latest). Unzip it and run `StreamingGames.exe`, keeping the `lists` folder next to it.
+**Download:** the latest ZIP is under [Releases](https://github.com/JWdB9/streaming-games/releases/latest). Unzip it and run `StreamingGames.exe`, keeping the `lists` and `extension` folders next to it.
 
 ## Games
 - **Anagram:** find every word hidden in the scrambled letters. Longer words score more, and the full word scores double.
@@ -16,6 +16,12 @@ Open **Controls** and fill in:
 - **Kick:** your channel name. The chatroom ID is found by itself.
 - **Twitch:** your channel name. It reads chat anonymously, with no login.
 - **Chaturbate:** your Events API link. Make a token with the *Events API* permission at chaturbate.com/statsapi/authtoken/ and paste the link it shows. The link is kept only in `settings.json` on your PC.
+- **Stripchat:** Stripchat has no public chat feed, so the chat is read from your own room page in Chrome by a small extension that comes with the program (folder `extension`), the same way ChatAll does it. It only reads; it never posts anything.
+  1. Chrome → `chrome://extensions` → turn on *Developer mode* → *Load unpacked* → pick the `extension` folder (the *Extension folder* button opens it).
+  2. Press *Copy key* in Controls, click the *Streaming Games Bridge* icon in Chrome, paste the key and press *Save*.
+  3. Press *Connect* next to Stripchat, and keep your own room (`stripchat.com/<you>`) open in Chrome while logged in.
+
+  The extension talks only to Streaming Games on your own PC (127.0.0.1, port 47822), and the program refuses anything without the key.
 
 ## Build
 ```powershell

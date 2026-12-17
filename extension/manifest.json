@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Streaming Games Bridge",
+  "version": "1.0.0",
+  "description": "Passes the chat of your own open Stripchat room to the Streaming Games program on this PC. Read only.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://stripchat.com/*", "https://*.stripchat.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Streaming Games Bridge", "default_popup": "popup.html" },
+  "icons": { "128": "icon.png" },
+  "content_scripts": [
+    {
+      "matches": ["https://stripchat.com/*", "https://*.stripchat.com/*"],
+      "js": ["page.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://stripchat.com/*", "https://*.stripchat.com/*"],
+      "js": ["relay.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
