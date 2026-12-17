@@ -689,13 +689,13 @@ impl App {
                     egui::Grid::new("chat_rooms").num_columns(5).spacing([8.0, 6.0]).show(ui, |ui| {
                         // Kick
                         ui.label("Kick");
-                        if ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.settings.channel).hint_text("channel")).changed() {
+                        if ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.settings.channel).hint_text("channel")).paste_menu().changed() {
                             self.settings.chatroom_id = 0; // look it up again for a new channel
                             changed = true;
                         }
                         let mut id = if self.settings.chatroom_id == 0 { String::new() } else { self.settings.chatroom_id.to_string() };
                         if ui
-                            .add_sized([110.0, 22.0], egui::TextEdit::singleline(&mut id).hint_text("chatroom: auto"))
+                            .add_sized([110.0, 22.0], egui::TextEdit::singleline(&mut id).hint_text("chatroom: auto")).paste_menu()
                             .on_hover_text("Kick chatroom ID: found by itself from the channel name; only fill in if that fails")
                             .changed()
                         {
@@ -713,7 +713,7 @@ impl App {
                         ui.end_row();
                         // Twitch
                         ui.label("Twitch");
-                        changed |= ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.settings.twitch_channel).hint_text("channel")).changed();
+                        changed |= ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.settings.twitch_channel).hint_text("channel")).paste_menu().changed();
                         ui.label("");
                         if self.twitch.is_some() {
                             if ui.button("Disconnect").clicked() {
@@ -731,7 +731,7 @@ impl App {
                         let hint = if cb_set && !cb_name.is_empty() { cb_name.clone() } else { "Events API URL".to_string() };
                         let mut cb_url = self.settings.chaturbate_url.clone();
                         if ui
-                            .add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut cb_url).password(true).hint_text(hint))
+                            .add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut cb_url).password(true).hint_text(hint)).paste_menu()
                             .on_hover_text("Paste your Events API URL from chaturbate.com/statsapi/authtoken/ (make a token with the Events API permission). It is kept only in settings.json on this PC.")
                             .changed()
                         {
@@ -753,7 +753,7 @@ impl App {
                         changed |= ui.checkbox(&mut self.settings.auto_connect, "connect on start").changed();
                         ui.label("Ignore:");
                         changed |= ui
-                            .add(egui::TextEdit::singleline(&mut self.settings.ignore_users).desired_width(170.0).hint_text("bot names, comma-separated"))
+                            .add(egui::TextEdit::singleline(&mut self.settings.ignore_users).desired_width(170.0).hint_text("bot names, comma-separated")).paste_menu()
                             .on_hover_text("Messages from these chat names are left out of the game and the chat list")
                             .changed();
                     });
@@ -768,9 +768,9 @@ impl App {
                         let mut reload = false;
                         if self.settings.word_set == CUSTOM {
                             ui.label("Valid words:");
-                            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.word_list).desired_width(140.0)).changed();
+                            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.word_list).desired_width(140.0)).paste_menu().changed();
                             ui.label("Scramble from:");
-                            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.base_list).desired_width(140.0)).changed();
+                            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.base_list).desired_width(140.0)).paste_menu().changed();
                             reload |= ui.button("Load").clicked();
                         }
                         if reload {
@@ -839,7 +839,7 @@ impl App {
                         .margin(Vec2::new(12.0, 8.0))
                         .background_color(SLOT)
                         .hint_text(RichText::new("type a word").size(20.0)),
-                );
+                ).paste_menu();
                 let enter_key = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let button = egui::Button::new(RichText::new("ENTER").size(22.0).strong().color(Color32::WHITE)).fill(RED).corner_radius(10.0);
                 let clicked = ui.add_sized([btn_w, h], button).clicked();
@@ -1146,4 +1146,22 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("Streaming Games", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+}
+
+/// Right-click menu with Paste for text boxes (egui's own boxes have no right-click menu).
+trait PasteMenu {
+    fn paste_menu(self) -> Self;
+}
+
+impl PasteMenu for egui::Response {
+    fn paste_menu(self) -> Self {
+        self.context_menu(|ui| {
+            if ui.button("Paste").clicked() {
+                self.request_focus();
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                ui.close();
+            }
+        });
+        self
+    }
 }
