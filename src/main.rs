@@ -534,21 +534,6 @@ impl App {
             // Second line: guess box on the left, game choices and buttons on the right.
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("GUESS").size(18.0).strong().color(PINK));
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut self.test_guess)
-                        .desired_width(260.0)
-                        .font(FontId::proportional(20.0))
-                        .margin(Vec2::new(8.0, 5.0))
-                        .hint_text("type a word + Enter"),
-                );
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    let t = std::mem::take(&mut self.test_guess);
-                    if !t.trim().is_empty() {
-                        self.handle_chat("host".into(), [200, 200, 255], t);
-                    }
-                    resp.request_focus();
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.show_controls { "Hide controls" } else { "Controls" };
                     if ui.button(label).clicked() {
@@ -679,6 +664,33 @@ impl App {
             if changed {
                 self.save_settings();
             }
+        });
+    }
+
+    /// Guess box + Enter button at the bottom of the play area, so the host can play too.
+    fn guess_bar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::bottom("guess").show_separator_line(false).frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: 6, bottom: 18 })).show(ui, |ui| {
+            let (box_w, btn_w, h) = (320.0, 110.0, 44.0);
+            ui.horizontal(|ui| {
+                ui.add_space(((ui.available_width() - box_w - btn_w - 8.0) / 2.0).max(0.0));
+                let resp = ui.add_sized(
+                    [box_w, h],
+                    egui::TextEdit::singleline(&mut self.test_guess)
+                        .font(FontId::proportional(24.0))
+                        .margin(Vec2::new(12.0, 8.0))
+                        .hint_text(RichText::new("type a word").size(20.0)),
+                );
+                let enter_key = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let button = egui::Button::new(RichText::new("ENTER").size(22.0).strong().color(Color32::WHITE)).fill(RED).corner_radius(10.0);
+                let clicked = ui.add_sized([btn_w, h], button).clicked();
+                if enter_key || clicked {
+                    let t = std::mem::take(&mut self.test_guess);
+                    if !t.trim().is_empty() {
+                        self.handle_chat("host".into(), [200, 200, 255], t);
+                    }
+                    resp.request_focus();
+                }
+            });
         });
     }
 
@@ -907,6 +919,7 @@ impl eframe::App for App {
         self.top_bar(ui);
         self.controls(ui);
         self.side_panel(ui);
+        self.guess_bar(ui);
         self.board(ui);
         // Version number, bottom-right corner (raised by build.ps1 on every build).
         let screen = ctx.content_rect();
