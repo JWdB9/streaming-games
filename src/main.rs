@@ -3,6 +3,7 @@
 mod game;
 mod kick;
 mod twitch;
+mod chaturbate;
 mod modes;
 mod style;
 
@@ -26,6 +27,8 @@ struct Settings {
     chatroom_id: u64,
     /// Twitch channel name (twitch.tv/<name>); empty = no Twitch chat.
     twitch_channel: String,
+    /// Chaturbate Events API URL (holds a private token); empty = no Chaturbate chat.
+    chaturbate_url: String,
     /// Name from WORD_SETS, or "Custom" for the two paths below.
     word_set: String,
     word_list: String,
@@ -54,6 +57,7 @@ impl Default for Settings {
             channel: "mercedes456".into(),
             chatroom_id: 0,
             twitch_channel: String::new(),
+            chaturbate_url: String::new(),
             word_set: WORD_SETS[0].0.into(),
             word_list: "lists/words.txt".into(),
             base_list: "lists/base_words.txt".into(),
@@ -157,6 +161,9 @@ struct App {
     twitch: Option<kick::KickHandle>,
     twitch_status: String,
     twitch_connected: bool,
+    cb: Option<kick::KickHandle>,
+    cb_status: String,
+    cb_connected: bool,
     show_controls: bool,
     test_guess: String,
     banner: Option<(String, Color32, Instant)>,
@@ -217,6 +224,9 @@ impl App {
             twitch: None,
             twitch_status: "Not connected".into(),
             twitch_connected: false,
+            cb: None,
+            cb_status: "Not connected".into(),
+            cb_connected: false,
             show_controls: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(), // hidden at start (shown in self-test)
             test_guess: String::new(),
             banner: None,
@@ -231,6 +241,9 @@ impl App {
         }
         if app.settings.auto_connect && !app.settings.twitch_channel.trim().is_empty() {
             app.connect_twitch(&cc.egui_ctx);
+        }
+        if app.settings.auto_connect && !app.settings.chaturbate_url.trim().is_empty() {
+            app.connect_cb(&cc.egui_ctx);
         }
         app
     }
@@ -270,6 +283,17 @@ impl App {
     fn connect_twitch(&mut self, ctx: &egui::Context) {
         self.twitch = Some(twitch::start(self.settings.twitch_channel.clone(), ctx.clone()));
         self.twitch_connected = false;
+    }
+
+    fn connect_cb(&mut self, ctx: &egui::Context) {
+        self.cb = Some(chaturbate::start(self.settings.chaturbate_url.clone(), ctx.clone()));
+        self.cb_connected = false;
+    }
+
+    fn disconnect_cb(&mut self) {
+        self.cb = None;
+        self.cb_connected = false;
+        self.cb_status = "Not connected".into();
     }
 
     fn disconnect_twitch(&mut self) {
@@ -458,6 +482,21 @@ impl App {
                 }
             }
         }
+        if let Some(c) = &self.cb {
+            while let Ok(ev) = c.rx.try_recv() {
+                match ev {
+                    kick::KickEvent::Status(s) => {
+                        self.cb_status = s;
+                        self.cb_connected = false;
+                    }
+                    kick::KickEvent::Connected(_) => {
+                        self.cb_connected = true;
+                        self.cb_status = format!("Reading Chaturbate chat of {}", chaturbate::user_of(&self.settings.chaturbate_url));
+                    }
+                    chat => events.push(chat),
+                }
+            }
+        }
         for ev in events {
             match ev {
                 kick::KickEvent::Status(s) => {
@@ -562,15 +601,20 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // One dot per chat: pink = reading, grey = not connected (hover for details).
-                    let chats = [("T", self.twitch_connected, self.twitch.is_some(), self.twitch_status.clone()), ("K", self.connected, self.kick.is_some(), self.kick_status.clone())];
-                    for (letter, on, active, status) in chats {
-                        if !active && letter == "T" && self.settings.twitch_channel.trim().is_empty() {
+                    // Right to left: Chaturbate, Twitch, Kick (a chat with no channel set gets no dot).
+                    let chats = [
+                        ("C", "Chaturbate", self.cb_connected, !self.settings.chaturbate_url.trim().is_empty(), self.cb_status.clone()),
+                        ("T", "Twitch", self.twitch_connected, !self.settings.twitch_channel.trim().is_empty(), self.twitch_status.clone()),
+                        ("K", "Kick", self.connected, true, self.kick_status.clone()),
+                    ];
+                    for (letter, platform, on, set, status) in chats {
+                        if !set {
                             continue;
                         }
                         let (r, resp) = ui.allocate_exact_size(Vec2::new(22.0, 22.0), Sense::hover());
                         ui.painter().circle_filled(r.center(), 10.0, if on { PINK } else { SLOT });
                         ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, FontId::proportional(12.0), if on { Color32::WHITE } else { MUTED });
-                        resp.on_hover_text(if letter == "K" { format!("Kick: {status}") } else { format!("Twitch: {status}") });
+                        resp.on_hover_text(format!("{platform}: {status}"));
                     }
                     ui.add_space(10.0);
                     if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
@@ -679,6 +723,30 @@ impl App {
                             self.connect_twitch(&ctx);
                         }
                         ui.label(RichText::new(truncate(&self.twitch_status, 36)).color(MUTED)).on_hover_text(&self.twitch_status);
+                        ui.end_row();
+                        // Chaturbate: the Events API URL holds a private token, so it is shown as dots.
+                        ui.label("Chaturbate");
+                        let cb_set = !self.settings.chaturbate_url.trim().is_empty();
+                        let cb_name = chaturbate::user_of(&self.settings.chaturbate_url);
+                        let hint = if cb_set && !cb_name.is_empty() { cb_name.clone() } else { "Events API URL".to_string() };
+                        let mut cb_url = self.settings.chaturbate_url.clone();
+                        if ui
+                            .add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut cb_url).password(true).hint_text(hint))
+                            .on_hover_text("Paste your Events API URL from chaturbate.com/statsapi/authtoken/ (make a token with the Events API permission). It is kept only in settings.json on this PC.")
+                            .changed()
+                        {
+                            self.settings.chaturbate_url = cb_url.trim().to_string();
+                            changed = true;
+                        }
+                        ui.label(RichText::new(if cb_name.is_empty() { String::new() } else { cb_name }).color(MUTED));
+                        if self.cb.is_some() {
+                            if ui.button("Disconnect").clicked() {
+                                self.disconnect_cb();
+                            }
+                        } else if ui.add_enabled(cb_set, egui::Button::new("Connect")).clicked() {
+                            self.connect_cb(&ctx);
+                        }
+                        ui.label(RichText::new(truncate(&self.cb_status, 36)).color(MUTED)).on_hover_text(&self.cb_status);
                         ui.end_row();
                     });
                     ui.horizontal(|ui| {
