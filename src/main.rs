@@ -214,7 +214,7 @@ impl App {
             twitch: None,
             twitch_status: "Not connected".into(),
             twitch_connected: false,
-            show_controls: false,
+            show_controls: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(), // hidden at start (shown in self-test)
             test_guess: String::new(),
             banner: None,
             selftest: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(),
@@ -630,96 +630,113 @@ impl App {
         let ctx = ui.ctx().clone();
         egui::Panel::bottom("controls").frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             let mut changed = false;
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Kick channel:");
-                if ui.add(egui::TextEdit::singleline(&mut self.settings.channel).desired_width(130.0)).changed() {
-                    self.settings.chatroom_id = 0; // look it up again for a new channel
-                    changed = true;
-                }
-                ui.label("Chatroom ID:");
-                let mut id = if self.settings.chatroom_id == 0 { String::new() } else { self.settings.chatroom_id.to_string() };
-                if ui.add(egui::TextEdit::singleline(&mut id).desired_width(90.0).hint_text("auto")).changed() {
-                    self.settings.chatroom_id = id.trim().parse().unwrap_or(0);
-                    changed = true;
-                }
-                if self.kick.is_some() {
-                    if ui.button("Disconnect").clicked() {
-                        self.disconnect();
-                    }
-                } else if ui.button("Connect").clicked() {
-                    self.connect(&ctx);
-                }
+            ui.horizontal_top(|ui| {
+                // Left: one row per chat room (more platforms can be added as rows).
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("CHAT ROOMS").strong().color(PINK));
+                    egui::Grid::new("chat_rooms").num_columns(5).spacing([8.0, 6.0]).show(ui, |ui| {
+                        // Kick
+                        ui.label("Kick");
+                        if ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.settings.channel).hint_text("channel")).changed() {
+                            self.settings.chatroom_id = 0; // look it up again for a new channel
+                            changed = true;
+                        }
+                        let mut id = if self.settings.chatroom_id == 0 { String::new() } else { self.settings.chatroom_id.to_string() };
+                        if ui
+                            .add_sized([110.0, 22.0], egui::TextEdit::singleline(&mut id).hint_text("chatroom: auto"))
+                            .on_hover_text("Kick chatroom ID: found by itself from the channel name; only fill in if that fails")
+                            .changed()
+                        {
+                            self.settings.chatroom_id = id.trim().parse().unwrap_or(0);
+                            changed = true;
+                        }
+                        if self.kick.is_some() {
+                            if ui.button("Disconnect").clicked() {
+                                self.disconnect();
+                            }
+                        } else if ui.add_enabled(!self.settings.channel.trim().is_empty(), egui::Button::new("Connect")).clicked() {
+                            self.connect(&ctx);
+                        }
+                        ui.label(RichText::new(truncate(&self.kick_status, 36)).color(MUTED)).on_hover_text(&self.kick_status);
+                        ui.end_row();
+                        // Twitch
+                        ui.label("Twitch");
+                        changed |= ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.settings.twitch_channel).hint_text("channel")).changed();
+                        ui.label("");
+                        if self.twitch.is_some() {
+                            if ui.button("Disconnect").clicked() {
+                                self.disconnect_twitch();
+                            }
+                        } else if ui.add_enabled(!self.settings.twitch_channel.trim().is_empty(), egui::Button::new("Connect")).clicked() {
+                            self.connect_twitch(&ctx);
+                        }
+                        ui.label(RichText::new(truncate(&self.twitch_status, 36)).color(MUTED)).on_hover_text(&self.twitch_status);
+                        ui.end_row();
+                    });
+                    ui.horizontal(|ui| {
+                        changed |= ui.checkbox(&mut self.settings.auto_connect, "connect on start").changed();
+                        ui.label("Ignore:");
+                        changed |= ui
+                            .add(egui::TextEdit::singleline(&mut self.settings.ignore_users).desired_width(170.0).hint_text("bot names, comma-separated"))
+                            .on_hover_text("Messages from these chat names are left out of the game and the chat list")
+                            .changed();
+                    });
+                });
                 ui.separator();
-                ui.label("Twitch channel:");
-                changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.twitch_channel).desired_width(110.0).hint_text("none")).changed();
-                if self.twitch.is_some() {
-                    if ui.button("Disconnect").on_hover_text("Stop reading Twitch chat").clicked() {
-                        self.disconnect_twitch();
-                    }
-                } else if ui.add_enabled(!self.settings.twitch_channel.trim().is_empty(), egui::Button::new("Connect")).clicked() {
-                    self.connect_twitch(&ctx);
-                }
-                ui.separator();
-                changed |= ui.checkbox(&mut self.settings.auto_connect, "connect on start").changed();
-                ui.label("Ignore:");
-                changed |= ui
-                    .add(egui::TextEdit::singleline(&mut self.settings.ignore_users).desired_width(160.0).hint_text("bot names, comma-separated"))
-                    .on_hover_text("Messages from these chat names are left out of the game and the chat list")
-                    .changed();
-                ui.label(RichText::new(format!("Kick: {}", self.kick_status)).color(MUTED));
-                if self.twitch.is_some() {
-                    ui.label(RichText::new(format!("Twitch: {}", self.twitch_status)).color(MUTED));
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Words:");
-                self.word_set_combo(ui, "word_set_controls", 190.0);
-                let mut reload = false;
-                if self.settings.word_set == CUSTOM {
-                    ui.label("Valid words:");
-                    changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.word_list).desired_width(140.0)).changed();
-                    ui.label("Scramble from:");
-                    changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.base_list).desired_width(140.0)).changed();
-                    reload |= ui.button("Load").clicked();
-                }
-                if reload {
-                    self.load_dict();
-                    changed = true;
-                    if self.dict.is_some() {
-                        self.new_round_or_game();
-                    }
-                }
-                ui.label(RichText::new(&self.dict_msg).color(MUTED));
-            });
-            ui.horizontal_wrapped(|ui| {
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.round_secs).range(15..=900).prefix("round ").suffix(" s")).changed();
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.min_len).range(3..=6).prefix("min word ")).changed();
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(3..=10).prefix("start letters ")).changed();
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.pass_percent).range(10..=100).prefix("goal ").suffix(" %")).changed();
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.hint_secs).range(0..=300).prefix("hint every ").suffix(" s")).changed();
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.shuffle_secs).range(0..=300).prefix("shuffle every ").suffix(" s")).changed();
-            });
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Shuffle").clicked() {
-                    if let Some(r) = &mut self.round {
-                        r.shuffle(&mut self.rng);
-                    }
-                }
-                if ui.button("Hint").clicked() {
-                    if let Some(r) = &mut self.round {
-                        r.hint(&mut self.rng);
-                    }
-                }
-                if ui.button("End round").clicked() && matches!(self.phase, Phase::Playing) {
-                    self.end_round();
-                }
-                if ui.button("New word").clicked() {
-                    self.new_round_or_game();
-                }
-                if ui.button("New game").clicked() {
-                    self.start_screen();
-                }
+                // Right: game settings and buttons.
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("GAME").strong().color(PINK));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Words:");
+                        self.word_set_combo(ui, "word_set_controls", 190.0);
+                        let mut reload = false;
+                        if self.settings.word_set == CUSTOM {
+                            ui.label("Valid words:");
+                            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.word_list).desired_width(140.0)).changed();
+                            ui.label("Scramble from:");
+                            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.base_list).desired_width(140.0)).changed();
+                            reload |= ui.button("Load").clicked();
+                        }
+                        if reload {
+                            self.load_dict();
+                            changed = true;
+                            if self.dict.is_some() {
+                                self.new_round_or_game();
+                            }
+                        }
+                        ui.label(RichText::new(&self.dict_msg).color(MUTED));
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.round_secs).range(15..=900).prefix("round ").suffix(" s")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.min_len).range(3..=6).prefix("min word ")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(3..=10).prefix("start letters ")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.pass_percent).range(10..=100).prefix("goal ").suffix(" %")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.hint_secs).range(0..=300).prefix("hint every ").suffix(" s")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.shuffle_secs).range(0..=300).prefix("shuffle every ").suffix(" s")).changed();
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Shuffle").clicked() {
+                            if let Some(r) = &mut self.round {
+                                r.shuffle(&mut self.rng);
+                            }
+                        }
+                        if ui.button("Hint").clicked() {
+                            if let Some(r) = &mut self.round {
+                                r.hint(&mut self.rng);
+                            }
+                        }
+                        if ui.button("End round").clicked() && matches!(self.phase, Phase::Playing) {
+                            self.end_round();
+                        }
+                        if ui.button("New word").clicked() {
+                            self.new_round_or_game();
+                        }
+                        if ui.button("New game").clicked() {
+                            self.start_screen();
+                        }
+                    });
+                });
             });
             if changed {
                 self.save_settings();
