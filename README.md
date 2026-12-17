@@ -1,6 +1,6 @@
 # Streaming Games
 
-Word games for live streams, where viewers play by typing in your chat. It reads **Kick**, **Twitch** and **Chaturbate** chat at the same time. It's a standalone Windows 64-bit program written in Rust (egui), with no installation needed.
+Word games for live streams, where viewers play by typing in your chat. It's a standalone Windows 64-bit program written in Rust (egui), with no installation needed.
 
 **Download:** the latest ZIP is under [Releases](https://github.com/JWdB9/streaming-games/releases/latest). Unzip it and run `StreamingGames.exe`, keeping the `lists` folder next to it.
 
