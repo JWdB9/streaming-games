@@ -299,13 +299,24 @@ impl App {
         if matches!(self.phase, Phase::Waiting) {
             // Not started yet: keep showing the START button.
         } else if matches!(self.phase, Phase::GameOver { .. }) {
-            self.reset_game();
+            self.start_screen();
         } else {
             self.start_round();
         }
     }
 
-    /// New game: round 1, level 1, empty leaderboard.
+    /// New game, waiting on the big START button (so the timer doesn't run yet).
+    fn start_screen(&mut self) {
+        self.level = 1;
+        self.round_no = 1;
+        self.scores.clear();
+        self.round_scores.clear();
+        self.round = None;
+        self.round_started = Instant::now();
+        self.phase = if self.dict.is_some() { Phase::Waiting } else { Phase::Idle };
+    }
+
+    /// START pressed: round 1, level 1, empty leaderboard, timer running.
     fn reset_game(&mut self) {
         self.level = 1;
         self.round_no = 1;
@@ -471,7 +482,7 @@ impl App {
             }
             Phase::GameOver { until } => {
                 if Instant::now() >= until {
-                    self.reset_game();
+                    self.start_screen();
                 }
             }
             Phase::Waiting => {
@@ -523,8 +534,14 @@ impl App {
             // Second line: guess box on the left, game choices and buttons on the right.
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Guess:").color(MUTED));
-                let resp = ui.add(egui::TextEdit::singleline(&mut self.test_guess).desired_width(160.0).hint_text("type a word + Enter"));
+                ui.label(RichText::new("GUESS").size(18.0).strong().color(PINK));
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut self.test_guess)
+                        .desired_width(260.0)
+                        .font(FontId::proportional(20.0))
+                        .margin(Vec2::new(8.0, 5.0))
+                        .hint_text("type a word + Enter"),
+                );
                 if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     let t = std::mem::take(&mut self.test_guess);
                     if !t.trim().is_empty() {
@@ -538,7 +555,7 @@ impl App {
                         self.show_controls = !self.show_controls;
                     }
                     if ui.button("New game").on_hover_text("Start over: round 1, level 1, clear the leaderboard").clicked() {
-                        self.reset_game();
+                        self.start_screen();
                     }
                     let playing = matches!(self.phase, Phase::Playing);
                     if ui.add_enabled(playing, egui::Button::new("End round")).on_hover_text("Stop this round and show the results").clicked() {
@@ -656,7 +673,7 @@ impl App {
                     self.new_round_or_game();
                 }
                 if ui.button("New game").clicked() {
-                    self.reset_game();
+                    self.start_screen();
                 }
             });
             if changed {
@@ -740,7 +757,7 @@ impl App {
             }
             ui.add_space(30.0);
             let left = until.saturating_duration_since(Instant::now()).as_secs();
-            ui.label(RichText::new(format!("New game in {left} s")).size(16.0).color(MUTED));
+            ui.label(RichText::new(format!("Start screen in {left} s")).size(16.0).color(MUTED));
         });
     }
 
@@ -891,6 +908,15 @@ impl eframe::App for App {
         self.controls(ui);
         self.side_panel(ui);
         self.board(ui);
+        // Version number, bottom-right corner (raised by build.ps1 on every build).
+        let screen = ctx.content_rect();
+        ui.painter().text(
+            screen.right_bottom() - Vec2::new(8.0, 6.0),
+            Align2::RIGHT_BOTTOM,
+            concat!("v", env!("CARGO_PKG_VERSION")),
+            FontId::proportional(12.0),
+            MUTED,
+        );
     }
 }
 
