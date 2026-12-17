@@ -24,7 +24,8 @@ Start
                    b. Copy key (in Controls) -> click the Streaming Games Bridge icon
                       in Chrome -> paste the key -> Save
                    c. keep your own room (stripchat.com/<you>) open in Chrome, logged in
-     Click Connect. The K / T / C / S dots top right turn pink when a chat is being read.
+     Click Connect. The K / T / C / S dots top right take the site's colour (green,
+     purple, orange, red) when a chat is being read.
   3. Pick the game, the word list and the number of rounds, then press START.
 
 Tips

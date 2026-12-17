@@ -18,6 +18,7 @@
   section { background: var(--panel); border-left: 4px solid var(--pink); border-radius: 8px; padding: 6px 22px 14px; margin: 0 0 16px; }
   h2 { color: var(--pink); margin: 12px 0 6px; font-size: 1.25rem; }
   h2 .dot { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--pink); color: #fff; font-size: .8rem; margin-right: 8px; vertical-align: 2px; }
+  h2 .k { background: #53FC18; color: #0B0E0F; } h2 .t { background: #9146FF; } h2 .c { background: #F47321; } h2 .s { background: #E82C3C; }
   ol, ul { padding-left: 22px; margin: 6px 0; }
   li { margin: 3px 0; }
   code, kbd { overflow-wrap: anywhere; background: var(--slot); padding: 1px 6px; border-radius: 4px; font-family: Consolas, monospace; font-size: .92em; }
@@ -61,7 +62,7 @@
     <li>Keep the <code>lists</code> and <code>extension</code> folders next to <code>StreamingGames.exe</code>.</li>
     <li>Click <b>Controls</b> (top right). The <b>CHAT ROOMS</b> part is on the left, the <b>GAME</b> settings on the right.</li>
     <li>Set up one or more chat rooms below and press <b>Connect</b> on each. You can read all four at the same time.</li>
-    <li>Each chat gets a dot at the top right: <b>K</b> Kick, <b>T</b> Twitch, <b>C</b> Chaturbate, <b>S</b> Stripchat. Pink means its chat is being read; hover over a dot to see its status.</li>
+    <li>Each chat gets a dot at the top right: <b>K</b> Kick, <b>T</b> Twitch, <b>C</b> Chaturbate, <b>S</b> Stripchat. It turns its site's colour (Kick green, Twitch purple, Chaturbate orange, Stripchat red) while its chat is being read, and is grey when not; hover over a dot to see its status.</li>
     <li>Tick <b>connect on start</b> to connect the chats you set up every time the program starts.</li>
     <li>Pick the game, word list and number of rounds in the top bar, then press <b>START</b>.</li>
   </ol>
@@ -69,7 +70,7 @@
 </section>
 
 <section id="kick">
-  <h2><span class="dot">K</span>Kick</h2>
+  <h2><span class="dot k">K</span>Kick</h2>
   <ol>
     <li>Type your Kick channel name in the <b>Kick</b> box (the part after <code>kick.com/</code>).</li>
     <li>Press <b>Connect</b>.</li>
@@ -79,7 +80,7 @@
 </section>
 
 <section id="twitch">
-  <h2><span class="dot">T</span>Twitch</h2>
+  <h2><span class="dot t">T</span>Twitch</h2>
   <ol>
     <li>Type your Twitch channel name in the <b>Twitch</b> box (the part after <code>twitch.tv/</code>).</li>
     <li>Press <b>Connect</b>.</li>
@@ -89,7 +90,7 @@
 </section>
 
 <section id="chaturbate">
-  <h2><span class="dot">C</span>Chaturbate</h2>
+  <h2><span class="dot c">C</span>Chaturbate</h2>
   <p>Chaturbate chat is read through Chaturbate's official Events API. You need a link with a private token in it, made once:</p>
   <ol>
     <li>Log in on chaturbate.com and go to <code>chaturbate.com/statsapi/authtoken/</code>.</li>
@@ -103,7 +104,7 @@
 </section>
 
 <section id="stripchat">
-  <h2><span class="dot">S</span>Stripchat</h2>
+  <h2><span class="dot s">S</span>Stripchat</h2>
   <p>Stripchat has no public chat feed, so the chat is read from your own room page in Chrome by a small extension that comes with the program, <b>Streaming Games Bridge</b>. It only reads chat; it never posts anything. Set it up once:</p>
   <ol>
     <li>In Chrome, open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right).</li>
@@ -111,7 +112,7 @@
     <li>In Controls, press <b>Copy key</b> on the Stripchat row.</li>
     <li>In Chrome, click the puzzle-piece icon → <b>Streaming Games Bridge</b>, paste the key and press <b>Save</b>. It should say <i>Connected to Streaming Games</i> once you've pressed Connect.</li>
     <li>Press <b>Connect</b> on the Stripchat row in Controls.</li>
-    <li>Open your own room, <code>stripchat.com/&lt;your name&gt;</code>, in Chrome while logged in, or <b>reload</b> it if it was already open. Within about 20 seconds the status says <i>Reading Stripchat chat of …</i> and the S dot turns pink.</li>
+    <li>Open your own room, <code>stripchat.com/&lt;your name&gt;</code>, in Chrome while logged in, or <b>reload</b> it if it was already open. Within about 20 seconds the status says <i>Reading Stripchat chat of …</i> and the S dot turns red.</li>
   </ol>
   <p class="note">Keep that Chrome tab open while you stream. The extension talks only to Streaming Games on your own PC, and the program refuses anything without the key. <b>New key</b> makes a new one; paste it into the extension again.</p>
   <p class="trouble"><b>"Extension connected; open (or reload) your own Stripchat room"</b>: reload the room page; the extension only works in pages opened after it was installed or updated.<br>
@@ -149,7 +150,7 @@
     <li>Deja las carpetas <code>lists</code> y <code>extension</code> junto a <code>StreamingGames.exe</code>.</li>
     <li>Haz clic en <b>Controls</b> (arriba a la derecha). La parte <b>CHAT ROOMS</b> está a la izquierda y los ajustes de <b>GAME</b> a la derecha.</li>
     <li>Configura uno o más chats como se explica abajo y pulsa <b>Connect</b> en cada uno. Puedes leer los cuatro a la vez.</li>
-    <li>Cada chat tiene un punto arriba a la derecha: <b>K</b> Kick, <b>T</b> Twitch, <b>C</b> Chaturbate, <b>S</b> Stripchat. Rosa significa que se está leyendo su chat; pasa el ratón por encima de un punto para ver su estado.</li>
+    <li>Cada chat tiene un punto arriba a la derecha: <b>K</b> Kick, <b>T</b> Twitch, <b>C</b> Chaturbate, <b>S</b> Stripchat. Se pone del color de su sitio (Kick verde, Twitch morado, Chaturbate naranja, Stripchat rojo) mientras se lee su chat, y gris si no; pasa el ratón por encima de un punto para ver su estado.</li>
     <li>Marca <b>connect on start</b> para conectar los chats configurados cada vez que se abre el programa.</li>
     <li>Elige el juego, la lista de palabras y el número de rondas en la barra superior y pulsa <b>START</b>.</li>
   </ol>
@@ -157,7 +158,7 @@
 </section>
 
 <section id="es-kick">
-  <h2><span class="dot">K</span>Kick</h2>
+  <h2><span class="dot k">K</span>Kick</h2>
   <ol>
     <li>Escribe el nombre de tu canal de Kick en la casilla <b>Kick</b> (lo que va después de <code>kick.com/</code>).</li>
     <li>Pulsa <b>Connect</b>.</li>
@@ -167,7 +168,7 @@
 </section>
 
 <section id="es-twitch">
-  <h2><span class="dot">T</span>Twitch</h2>
+  <h2><span class="dot t">T</span>Twitch</h2>
   <ol>
     <li>Escribe el nombre de tu canal de Twitch en la casilla <b>Twitch</b> (lo que va después de <code>twitch.tv/</code>).</li>
     <li>Pulsa <b>Connect</b>.</li>
@@ -177,7 +178,7 @@
 </section>
 
 <section id="es-chaturbate">
-  <h2><span class="dot">C</span>Chaturbate</h2>
+  <h2><span class="dot c">C</span>Chaturbate</h2>
   <p>El chat de Chaturbate se lee con la Events API oficial de Chaturbate. Necesitas un enlace con un token privado, que se crea una sola vez:</p>
   <ol>
     <li>Inicia sesión en chaturbate.com y ve a <code>chaturbate.com/statsapi/authtoken/</code>.</li>
@@ -191,7 +192,7 @@
 </section>
 
 <section id="es-stripchat">
-  <h2><span class="dot">S</span>Stripchat</h2>
+  <h2><span class="dot s">S</span>Stripchat</h2>
   <p>Stripchat no tiene un feed público del chat, así que el chat se lee desde la página de tu propia sala en Chrome con una pequeña extensión que viene con el programa, <b>Streaming Games Bridge</b>. Solo lee el chat; nunca publica nada. Se configura una sola vez:</p>
   <ol>
     <li>En Chrome, abre <code>chrome://extensions</code> y activa el <b>Modo de desarrollador</b> (arriba a la derecha).</li>
@@ -199,7 +200,7 @@
     <li>En Controls, pulsa <b>Copy key</b> en la fila de Stripchat.</li>
     <li>En Chrome, haz clic en el icono de la pieza de puzle → <b>Streaming Games Bridge</b>, pega la clave y pulsa <b>Save</b>. Cuando hayas pulsado Connect, debería decir <i>Connected to Streaming Games</i>.</li>
     <li>Pulsa <b>Connect</b> en la fila de Stripchat de Controls.</li>
-    <li>Abre tu propia sala, <code>stripchat.com/&lt;tu nombre&gt;</code>, en Chrome con la sesión iniciada, o <b>recárgala</b> si ya estaba abierta. En unos 20 segundos el estado dice <i>Reading Stripchat chat of …</i> y el punto S se pone rosa.</li>
+    <li>Abre tu propia sala, <code>stripchat.com/&lt;tu nombre&gt;</code>, en Chrome con la sesión iniciada, o <b>recárgala</b> si ya estaba abierta. En unos 20 segundos el estado dice <i>Reading Stripchat chat of …</i> y el punto S se pone rojo.</li>
   </ol>
   <p class="note">Deja esa pestaña de Chrome abierta mientras haces directo. La extensión solo habla con Streaming Games en tu propio PC, y el programa rechaza todo lo que no lleve la clave. <b>New key</b> crea una clave nueva; vuelve a pegarla en la extensión.</p>
   <p class="trouble"><b>"Extension connected; open (or reload) your own Stripchat room"</b>: recarga la página de tu sala; la extensión solo funciona en páginas abiertas después de instalarla o actualizarla.<br>
