@@ -1,4 +1,4 @@
-# Draws the "AF" app icon in the LG1050_JW font with the game's palette.
+# Draws the "SG" app icon in the LG1050_JW font with the game's palette.
 # Run: python assets/make_icon.py  -> assets/icon.png (256 px) and assets/icon.ico
 from PIL import Image, ImageDraw, ImageFont
 import os
@@ -23,13 +23,13 @@ def fit(text, max_w, max_h):
         size -= 10
     raise SystemExit("font did not fit")
 
-font, (x0, y0, x1, y1) = fit("AF", S * 0.72, S * 0.62)
-# "A" white, "F" pink, centred together.
-aw = d.textlength("A", font=font)
+font, (x0, y0, x1, y1) = fit("SG", S * 0.72, S * 0.62)
+# "S" white, "G" pink, centred together.
+aw = d.textlength("S", font=font)
 ox = (S - (x1 - x0)) / 2 - x0
 oy = (S - (y1 - y0)) / 2 - y0
-d.text((ox, oy), "A", font=font, fill=WHITE)
-d.text((ox + aw, oy), "F", font=font, fill=PINK)
+d.text((ox, oy), "S", font=font, fill=WHITE)
+d.text((ox + aw, oy), "G", font=font, fill=PINK)
 
 big = img.resize((256, 256), Image.LANCZOS)
 big.save(os.path.join(HERE, "icon.png"))

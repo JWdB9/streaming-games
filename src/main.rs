@@ -203,7 +203,7 @@ impl App {
             kick: None,
             kick_status: "Not connected".into(),
             connected: false,
-            show_controls: true,
+            show_controls: false,
             test_guess: String::new(),
             banner: None,
             reset_armed: None,
@@ -267,7 +267,7 @@ impl App {
         });
         if self.settings.game != before {
             self.save_settings();
-            self.start_round();
+            self.new_round_or_game();
         }
     }
 
@@ -288,8 +288,18 @@ impl App {
             self.save_settings();
             self.load_dict();
             if self.dict.is_some() {
-                self.start_round();
+                self.new_round_or_game();
             }
+        }
+    }
+
+    /// A fresh round when you switch game or words: after the last round that means a whole
+    /// new game, so the round counter starts again at 1.
+    fn new_round_or_game(&mut self) {
+        if matches!(self.phase, Phase::GameOver { .. }) {
+            self.reset_game();
+        } else {
+            self.start_round();
         }
     }
 
@@ -472,7 +482,13 @@ impl App {
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("top").frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("ROUND {} / {}", self.round_no, self.settings.rounds_per_game.max(1))).size(24.0).strong().color(Color32::WHITE));
+                let rounds = self.settings.rounds_per_game.max(1);
+                let round_label = if matches!(self.phase, Phase::GameOver { .. }) {
+                    "GAME OVER".to_string()
+                } else {
+                    format!("ROUND {} / {rounds}", self.round_no.min(rounds))
+                };
+                ui.label(RichText::new(round_label).size(24.0).strong().color(Color32::WHITE));
                 ui.add_space(12.0);
                 ui.label(RichText::new(format!("LEVEL {}", self.level)).size(24.0).strong().color(PINK));
                 ui.add_space(14.0);
@@ -507,7 +523,7 @@ impl App {
                     self.game_combo(ui);
                     let before = self.settings.rounds_per_game;
                     egui::ComboBox::from_id_salt("rounds_top")
-                        .selected_text(format!("{} rounds", self.settings.rounds_per_game))
+                        .selected_text(if self.settings.rounds_per_game == 1 { "1 round".to_string() } else { format!("{} rounds", self.settings.rounds_per_game) })
                         .width(80.0)
                         .show_ui(ui, |ui| {
                             for n in 1..=10u32 {
@@ -593,7 +609,7 @@ impl App {
                     self.load_dict();
                     changed = true;
                     if self.dict.is_some() {
-                        self.start_round();
+                        self.new_round_or_game();
                     }
                 }
                 ui.label(RichText::new(&self.dict_msg).color(MUTED));
@@ -622,7 +638,7 @@ impl App {
                     self.end_round();
                 }
                 if ui.button("New word").clicked() {
-                    self.start_round();
+                    self.new_round_or_game();
                 }
                 if ui.button("New game").clicked() {
                     self.reset_game();
@@ -705,7 +721,7 @@ impl App {
                 Some((name, s)) => {
                     ui.label(RichText::new("WINNER").size(18.0).color(MUTED));
                     ui.label(RichText::new(name.as_str()).size(40.0).strong().color(rgb(s.color)));
-                    ui.label(RichText::new(format!("{} points · {} words", s.points, s.words)).size(22.0).color(Color32::WHITE));
+                    ui.label(RichText::new(format!("{} points · {} {}", s.points, s.words, if s.words == 1 { "word" } else { "words" })).size(22.0).color(Color32::WHITE));
                 }
                 None => {
                     ui.label(RichText::new("Nobody scored this game").size(28.0).color(Color32::WHITE));
@@ -888,11 +904,11 @@ fn main() -> eframe::Result {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Anagram Finder")
+            .with_title("Streaming Games")
             .with_inner_size([1280.0, 760.0])
             .with_min_inner_size([800.0, 500.0])
             .with_icon(egui::IconData { rgba: include_bytes!("../assets/icon.rgba").to_vec(), width: 256, height: 256 }),
         ..Default::default()
     };
-    eframe::run_native("Anagram Finder", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("Streaming Games", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
