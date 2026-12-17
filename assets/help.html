@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming Games – Help</title>
+<style>
+  :root { --plum: #401134; --panel: #2E0B25; --slot: #5A1D4C; --red: #D60B52; --pink: #EA4C8C; --muted: #C9A0BC; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--plum); color: #fff; font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  header { background: var(--red); padding: 14px 28px; }
+  header h1 { margin: 0; font-size: 1.5rem; }
+  header p { margin: 2px 0 0; opacity: .85; }
+  main { max-width: 900px; margin: 0 auto; padding: 18px 28px 40px; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 18px; }
+  nav a { background: var(--slot); color: #fff; text-decoration: none; padding: 5px 14px; border-radius: 6px; }
+  nav a:hover { background: var(--red); }
+  section { background: var(--panel); border-left: 4px solid var(--pink); border-radius: 8px; padding: 6px 22px 14px; margin: 0 0 16px; }
+  h2 { color: var(--pink); margin: 12px 0 6px; font-size: 1.25rem; }
+  h2 .dot { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--pink); color: #fff; font-size: .8rem; margin-right: 8px; vertical-align: 2px; }
+  ol, ul { padding-left: 22px; margin: 6px 0; }
+  li { margin: 3px 0; }
+  code, kbd { overflow-wrap: anywhere; background: var(--slot); padding: 1px 6px; border-radius: 4px; font-family: Consolas, monospace; font-size: .92em; }
+  b { color: #fff; }
+  .note { color: var(--muted); font-size: .93rem; margin: 8px 0 2px; }
+  .trouble { color: var(--muted); font-size: .93rem; }
+  .trouble b { color: var(--pink); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Streaming Games – Help</h1>
+  <p>Word games your stream chat plays: Anagram, Word Guess and Word Search.</p>
+</header>
+<main>
+<nav>
+  <a href="#start">Getting started</a>
+  <a href="#kick">Kick</a>
+  <a href="#twitch">Twitch</a>
+  <a href="#chaturbate">Chaturbate</a>
+  <a href="#stripchat">Stripchat</a>
+  <a href="#play">Playing</a>
+</nav>
+
+<section id="start">
+  <h2>Getting started</h2>
+  <ol>
+    <li>Keep the <code>lists</code> and <code>extension</code> folders next to <code>StreamingGames.exe</code>.</li>
+    <li>Click <b>Controls</b> (top right). The <b>CHAT ROOMS</b> part is on the left, the <b>GAME</b> settings on the right.</li>
+    <li>Set up one or more chat rooms below and press <b>Connect</b> on each. You can read all four at the same time.</li>
+    <li>Each chat gets a dot at the top right: <b>K</b> Kick, <b>T</b> Twitch, <b>C</b> Chaturbate, <b>S</b> Stripchat. Pink means its chat is being read; hover over a dot to see its status.</li>
+    <li>Tick <b>connect on start</b> to connect the chats you set up every time the program starts.</li>
+    <li>Pick the game, word list and number of rounds in the top bar, then press <b>START</b>.</li>
+  </ol>
+  <p class="note">Everything you fill in is saved in <code>settings.json</code> next to the program, and nowhere else.</p>
+</section>
+
+<section id="kick">
+  <h2><span class="dot">K</span>Kick</h2>
+  <ol>
+    <li>Type your Kick channel name in the <b>Kick</b> box (the part after <code>kick.com/</code>).</li>
+    <li>Press <b>Connect</b>.</li>
+  </ol>
+  <p class="note">No login is needed. The chatroom ID is found by itself; only fill in the <b>chatroom</b> box if that fails.</p>
+  <p class="trouble"><b>Not reading?</b> Check the channel name, press Disconnect and Connect again, and hover over the K dot for the status.</p>
+</section>
+
+<section id="twitch">
+  <h2><span class="dot">T</span>Twitch</h2>
+  <ol>
+    <li>Type your Twitch channel name in the <b>Twitch</b> box (the part after <code>twitch.tv/</code>).</li>
+    <li>Press <b>Connect</b>.</li>
+  </ol>
+  <p class="note">No login is needed: chat is read anonymously.</p>
+  <p class="trouble"><b>Not reading?</b> Check the channel name; the status next to the box says when the channel is joined.</p>
+</section>
+
+<section id="chaturbate">
+  <h2><span class="dot">C</span>Chaturbate</h2>
+  <p>Chaturbate chat is read through Chaturbate's official Events API. You need a link with a private token in it, made once:</p>
+  <ol>
+    <li>Log in on chaturbate.com and go to <code>chaturbate.com/statsapi/authtoken/</code>.</li>
+    <li>Make a new token with the <b>Events API</b> permission ticked.</li>
+    <li>Copy the <b>Events API</b> link it shows (it starts with <code>https://eventsapi.chaturbate.com/events/</code>).</li>
+    <li>Paste it in the <b>Chaturbate</b> box in Controls (right-click → Paste, or <kbd>Ctrl</kbd>+<kbd>V</kbd>). If you pasted the whole page text, the program picks out the link by itself.</li>
+    <li>Press <b>Connect</b>.</li>
+  </ol>
+  <p class="note">The link works like a password: don't show it on stream or share it. It is shown as dots in Controls. If it ever leaks, delete the token on that page and make a new one.</p>
+  <p class="trouble"><b>Not reading?</b> "refused" in the status means the token was deleted or lacks the Events API permission: make a new one.</p>
+</section>
+
+<section id="stripchat">
+  <h2><span class="dot">S</span>Stripchat</h2>
+  <p>Stripchat has no public chat feed, so the chat is read from your own room page in Chrome by a small extension that comes with the program, <b>Streaming Games Bridge</b>. It only reads chat; it never posts anything. Set it up once:</p>
+  <ol>
+    <li>In Chrome, open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right).</li>
+    <li>Click <b>Load unpacked</b> and pick the <code>extension</code> folder next to the program. The <b>Extension folder</b> button in Controls opens it.</li>
+    <li>In Controls, press <b>Copy key</b> on the Stripchat row.</li>
+    <li>In Chrome, click the puzzle-piece icon → <b>Streaming Games Bridge</b>, paste the key and press <b>Save</b>. It should say <i>Connected to Streaming Games</i> once you've pressed Connect.</li>
+    <li>Press <b>Connect</b> on the Stripchat row in Controls.</li>
+    <li>Open your own room, <code>stripchat.com/&lt;your name&gt;</code>, in Chrome while logged in, or <b>reload</b> it if it was already open. Within about 20 seconds the status says <i>Reading Stripchat chat of …</i> and the S dot turns pink.</li>
+  </ol>
+  <p class="note">Keep that Chrome tab open while you stream. The extension talks only to Streaming Games on your own PC, and the program refuses anything without the key. <b>New key</b> makes a new one; paste it into the extension again.</p>
+  <p class="trouble"><b>"Extension connected; open (or reload) your own Stripchat room"</b>: reload the room page; the extension only works in pages opened after it was installed or updated.<br>
+  <b>"Waiting for the Streaming Games Bridge extension"</b>: check the key in the extension, and that the extension is switched on.<br>
+  <b>After updating Streaming Games</b>: in <code>chrome://extensions</code> press reload ⟳ on Streaming Games Bridge, then reload your room page.<br>
+  <b>Uses ChatAll as well?</b> Both can run together: ChatAll has its own extension.</p>
+</section>
+
+<section id="play">
+  <h2>Playing</h2>
+  <ul>
+    <li>Viewers play by typing their guess in chat. Points show on the leaderboard strip under the top bar.</li>
+    <li><b>Anagram</b>: find words in the scrambled letters. <b>Word Guess</b>: guess the secret word; colours show which letters are right. <b>Word Search</b>: find the hidden words in the grid.</li>
+    <li>Type in the guess box at the bottom and press <b>ENTER</b> to play yourself, also without a stream.</li>
+    <li><b>Ignore</b> (in Controls) leaves out bots such as StreamElements: list their names, separated by commas.</li>
+    <li>Untick <b>Chat</b> in the top bar to hide the chat column and give the game more room.</li>
+  </ul>
+</section>
+</main>
+</body>
+</html>

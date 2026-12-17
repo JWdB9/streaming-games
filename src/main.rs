@@ -104,6 +104,18 @@ const STRIPCHAT_HELP: &str = "Stripchat chat is read from your own room page in 
 2. Press Copy key, click the Streaming Games Bridge icon in Chrome, paste the key, Save.\n\
 3. Press Connect here, and keep your own Stripchat room (stripchat.com/<you>) open in Chrome, logged in.";
 
+const HELP_HTML: &str = include_str!("../assets/help.html");
+
+/// Writes help.html next to the program (or in the temp folder) and opens it in the browser.
+fn open_help() {
+    let mut path = exe_dir().join("help.html");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(HELP_HTML) && std::fs::write(&path, HELP_HTML).is_err() {
+        path = std::env::temp_dir().join("StreamingGames-help.html");
+        let _ = std::fs::write(&path, HELP_HTML);
+    }
+    let _ = std::process::Command::new("explorer").arg(&path).spawn();
+}
+
 fn exe_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| PathBuf::from("."))
 }
@@ -652,6 +664,15 @@ impl App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Help: opens help.html (how to set up each chat room) in the browser.
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::click());
+                    let hot = resp.hovered();
+                    ui.painter().circle_filled(r.center(), 12.0, if hot { RED } else { SLOT });
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, "?", FontId::proportional(16.0), Color32::WHITE);
+                    if resp.on_hover_text("Help: how to set up each chat room").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        open_help();
+                    }
+                    ui.add_space(8.0);
                     // One dot per chat: pink = reading, grey = not connected (hover for details).
                     // Right to left: Stripchat, Chaturbate, Twitch, Kick (a chat with no channel set gets no dot).
                     let chats = [

@@ -30,6 +30,7 @@ Start
 Tips
   - Type in the GUESS box at the bottom to play yourself, also without a stream.
   - Untick Chat to hide the chat column and give the game more room.
+  - Click ? (top right) for help: how to set up each chat room.
   - Settings are saved in settings.json next to the program.
 
 Word list sources and licences: see CREDITS.txt.

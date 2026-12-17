@@ -15,7 +15,7 @@ New-Item -ItemType Directory "$stage\StreamingGames" | Out-Null
 Copy-Item $exe "$stage\StreamingGames\StreamingGames.exe"
 Copy-Item "$PSScriptRoot\lists" "$stage\StreamingGames\lists" -Recurse
 Copy-Item "$PSScriptRoot\extension" "$stage\StreamingGames\extension" -Recurse
-Copy-Item "$PSScriptRoot\assets\README.txt", "$PSScriptRoot\CREDITS.txt" "$stage\StreamingGames"
+Copy-Item "$PSScriptRoot\assets\help.html", "$PSScriptRoot\assets\README.txt", "$PSScriptRoot\CREDITS.txt" "$stage\StreamingGames"
 
 New-Item -ItemType Directory -Force "$PSScriptRoot\release" | Out-Null
 $zip = "$PSScriptRoot\release\StreamingGames-v$version.zip"
