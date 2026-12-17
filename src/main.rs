@@ -55,7 +55,7 @@ impl Default for Settings {
             results_secs: 10,
             rounds_per_game: 5,
             min_len: 4,
-            start_len: 6,
+            start_len: 3,
             max_len: 9,
             pass_percent: 50,
             hint_secs: 30,
@@ -96,6 +96,8 @@ fn resolve(path: &str) -> PathBuf {
 
 enum Phase {
     Idle,
+    /// Program just started: a big START button waits for the host.
+    Waiting,
     Playing,
     Results { until: Instant, passed: bool },
     /// After the last round: final standings, then a new game starts.
@@ -149,7 +151,6 @@ struct App {
     test_guess: String,
     banner: Option<(String, Color32, Instant)>,
     selftest: bool,
-    reset_armed: Option<Instant>,
 }
 
 impl App {
@@ -206,12 +207,11 @@ impl App {
             show_controls: false,
             test_guess: String::new(),
             banner: None,
-            reset_armed: None,
             selftest: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(),
         };
         app.load_dict();
         if app.dict.is_some() {
-            app.start_round();
+            app.phase = Phase::Waiting;
         }
         if app.settings.auto_connect && !app.settings.channel.trim().is_empty() {
             app.connect(&cc.egui_ctx);
@@ -296,7 +296,9 @@ impl App {
     /// A fresh round when you switch game or words: after the last round that means a whole
     /// new game, so the round counter starts again at 1.
     fn new_round_or_game(&mut self) {
-        if matches!(self.phase, Phase::GameOver { .. }) {
+        if matches!(self.phase, Phase::Waiting) {
+            // Not started yet: keep showing the START button.
+        } else if matches!(self.phase, Phase::GameOver { .. }) {
             self.reset_game();
         } else {
             self.start_round();
@@ -472,6 +474,12 @@ impl App {
                     self.reset_game();
                 }
             }
+            Phase::Waiting => {
+                // Self-test presses START by itself.
+                if self.selftest && self.round_started.elapsed() > Duration::from_secs(3) {
+                    self.reset_game();
+                }
+            }
             Phase::Idle => {}
         }
         ctx.request_repaint_after(Duration::from_millis(200));
@@ -500,20 +508,37 @@ impl App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let dot = if self.connected { PINK } else { MUTED };
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 7.0, dot);
+                    resp.on_hover_text(&self.kick_status);
+                    ui.add_space(10.0);
+                    if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
+                        let rem = self.round_remaining().as_secs();
+                        let col = if rem <= 10 { PINK } else { Color32::WHITE };
+                        ui.label(RichText::new(format!("{}:{:02}", rem / 60, rem % 60)).size(26.0).strong().color(col));
+                    }
+                });
+            });
+            // Second line: guess box on the left, game choices and buttons on the right.
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Guess:").color(MUTED));
+                let resp = ui.add(egui::TextEdit::singleline(&mut self.test_guess).desired_width(160.0).hint_text("type a word + Enter"));
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let t = std::mem::take(&mut self.test_guess);
+                    if !t.trim().is_empty() {
+                        self.handle_chat("host".into(), [200, 200, 255], t);
+                    }
+                    resp.request_focus();
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.show_controls { "Hide controls" } else { "Controls" };
                     if ui.button(label).clicked() {
                         self.show_controls = !self.show_controls;
                     }
-                    // Reset wipes the leaderboard, so it needs a second click within 3 s.
-                    let armed = self.reset_armed.is_some_and(|t| t.elapsed() < Duration::from_secs(3));
-                    let reset = if armed { egui::Button::new(RichText::new("Sure? New game").color(Color32::WHITE)).fill(RED) } else { egui::Button::new("New game") };
-                    if ui.add(reset).on_hover_text("Start over: round 1, level 1, clear the leaderboard (click twice)").clicked() {
-                        if armed {
-                            self.reset_armed = None;
-                            self.reset_game();
-                        } else {
-                            self.reset_armed = Some(Instant::now());
-                        }
+                    if ui.button("New game").on_hover_text("Start over: round 1, level 1, clear the leaderboard").clicked() {
+                        self.reset_game();
                     }
                     let playing = matches!(self.phase, Phase::Playing);
                     if ui.add_enabled(playing, egui::Button::new("End round")).on_hover_text("Stop this round and show the results").clicked() {
@@ -536,19 +561,9 @@ impl App {
                     if self.settings.rounds_per_game != before {
                         self.save_settings();
                     }
-                    ui.add_space(10.0);
-                    let dot = if self.connected { PINK } else { MUTED };
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 7.0, dot);
-                    resp.on_hover_text(&self.kick_status);
-                    ui.add_space(10.0);
-                    if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
-                        let rem = self.round_remaining().as_secs();
-                        let col = if rem <= 10 { PINK } else { Color32::WHITE };
-                        ui.label(RichText::new(format!("{}:{:02}", rem / 60, rem % 60)).size(26.0).strong().color(col));
-                    }
                 });
             });
+            ui.add_space(4.0);
             if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
                 let frac = self.round_remaining().as_secs_f32() / self.round_duration.as_secs_f32().max(1.0);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
@@ -617,7 +632,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 changed |= ui.add(egui::DragValue::new(&mut self.settings.round_secs).range(15..=900).prefix("round ").suffix(" s")).changed();
                 changed |= ui.add(egui::DragValue::new(&mut self.settings.min_len).range(3..=6).prefix("min word ")).changed();
-                changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(5..=10).prefix("start letters ")).changed();
+                changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(3..=10).prefix("start letters ")).changed();
                 changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
                 changed |= ui.add(egui::DragValue::new(&mut self.settings.pass_percent).range(10..=100).prefix("goal ").suffix(" %")).changed();
                 changed |= ui.add(egui::DragValue::new(&mut self.settings.hint_secs).range(0..=300).prefix("hint every ").suffix(" s")).changed();
@@ -642,14 +657,6 @@ impl App {
                 }
                 if ui.button("New game").clicked() {
                     self.reset_game();
-                }
-                ui.separator();
-                ui.label("Test guess:");
-                let resp = ui.add(egui::TextEdit::singleline(&mut self.test_guess).desired_width(140.0));
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    let t = std::mem::take(&mut self.test_guess);
-                    self.handle_chat("host".into(), [200, 200, 255], t);
-                    resp.request_focus();
                 }
             });
             if changed {
@@ -741,6 +748,23 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(16)).show(ui, |ui| {
             if let Phase::GameOver { until } = self.phase {
                 self.game_over_screen(ui, until);
+                return;
+            }
+            if matches!(self.phase, Phase::Waiting) {
+                let area = ui.available_rect_before_wrap();
+                let size = Vec2::new(320.0, 120.0);
+                let rect = Rect::from_center_size(area.center() - Vec2::new(0.0, 30.0), size);
+                let start = egui::Button::new(RichText::new("START").size(56.0).strong().color(Color32::WHITE)).fill(RED).corner_radius(18.0);
+                if ui.put(rect, start).clicked() {
+                    self.reset_game();
+                }
+                ui.painter().text(
+                    Pos2::new(area.center().x, rect.bottom() + 30.0),
+                    Align2::CENTER_CENTER,
+                    format!("{} · {}", self.settings.game, self.settings.word_set),
+                    FontId::proportional(18.0),
+                    MUTED,
+                );
                 return;
             }
             let Some(r) = &self.round else {

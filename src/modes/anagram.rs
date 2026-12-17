@@ -34,8 +34,9 @@ pub struct Anagram {
 
 impl Anagram {
     pub fn new(dict: &Dict, rng: &mut Rng, cfg: &RoundCfg) -> Option<Anagram> {
-        let min_len = cfg.min_len.max(3);
-        let mut len = cfg.base_len().max(min_len);
+        // Short start words (e.g. 3 letters) lower the minimum word length to match.
+        let mut len = cfg.base_len().max(3);
+        let min_len = cfg.min_len.max(3).min(len);
         let mut made = None;
         // Fall back to other lengths if the list has no good word of this length.
         for _ in 0..6 {

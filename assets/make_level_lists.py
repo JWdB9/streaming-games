@@ -1,5 +1,5 @@
 # Builds the Spanish level lists and the English dirty-words list.
-# Usage: python -I make_level_lists.py <folder with dirty_en.txt> <AnagramFinder\lists folder>
+# Usage: python -I make_level_lists.py <folder with dirty_en.txt> <StreamingGames\lists folder>
 #
 # Spanish levels are an approximation by word frequency (base_words_es.txt is in frequency
 # order, most used first): the scrambled words are the 1,000 / 2,000 / 3,500 most used

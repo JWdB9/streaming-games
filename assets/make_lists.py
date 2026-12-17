@@ -1,5 +1,5 @@
 # Builds the extra word lists from downloaded sources.
-# Usage: python -I make_lists.py <folder with en_50k.txt, es_50k.txt, es_dict.json> <AnagramFinder\lists folder>
+# Usage: python -I make_lists.py <folder with en_50k.txt, es_50k.txt, es_dict.json> <StreamingGames\lists folder>
 #  words_common.txt   English words that are both in ENABLE (words.txt) and in the 50k most-used words
 #  words_es.txt       Spanish words in the 50k most-used that are also in the Spanish dictionary
 #  base_words_es.txt  the 10k most-used of those (the ones that get scrambled)

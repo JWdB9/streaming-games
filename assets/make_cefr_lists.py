@@ -1,7 +1,7 @@
 # Builds the A1 and A2 English lists from the CEFR-J Wordlist.
 # Source: The CEFR-J Wordlist Version 1.5. Compiled by Yukio Tono, Tokyo University of
 # Foreign Studies (via github.com/openlanguageprofiles/olp-en-cefrj). Free to use with this credit.
-# Usage: python -I make_cefr_lists.py <cefrj-vocabulary-profile-1.5.csv> <AnagramFinder\lists folder>
+# Usage: python -I make_cefr_lists.py <cefrj-vocabulary-profile-1.5.csv> <StreamingGames\lists folder>
 #  words_a1.txt / base_words_a1.txt   A1 words (+ their regular forms) / A1 words to scramble
 #  words_a2.txt / base_words_a2.txt   A1+A2 words (+ forms) / A1+A2 words to scramble
 #  words_b1.txt / base_words_b1.txt   A1+A2+B1 words (+ forms) / A1+A2+B1 words to scramble
