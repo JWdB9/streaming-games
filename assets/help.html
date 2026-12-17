@@ -25,13 +25,26 @@
   .note { color: var(--muted); font-size: .93rem; margin: 8px 0 2px; }
   .trouble { color: var(--muted); font-size: .93rem; }
   .trouble b { color: var(--pink); }
+  header { display: flex; align-items: center; gap: 16px; }
+  header .title { flex: 1; }
+  .langs { display: flex; gap: 6px; }
+  .langs button { background: #ffffff22; color: #fff; border: 1px solid #ffffff55; border-radius: 6px; padding: 5px 12px; font: 600 .9rem "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  .langs button:hover { background: #ffffff33; }
+  .langs button[aria-pressed="true"] { background: #fff; color: var(--red); border-color: #fff; }
+  body:not(.es) [data-lang="es"], body.es [data-lang="en"] { display: none; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Streaming Games – Help</h1>
-  <p>Word games your stream chat plays: Anagram, Word Guess and Word Search.</p>
+  <div class="title">
+    <h1 data-lang="en">Streaming Games – Help</h1>
+    <h1 data-lang="es">Streaming Games – Ayuda</h1>
+    <p data-lang="en">Word games your stream chat plays: Anagram, Word Guess and Word Search.</p>
+    <p data-lang="es">Juegos de palabras para el chat de tu directo: Anagram, Word Guess y Word Search.</p>
+  </div>
+  <div class="langs" role="group" aria-label="Language / Idioma"><button type="button" data-set="en">EN</button><button type="button" data-set="es">ES</button></div>
 </header>
+<div data-lang="en">
 <main>
 <nav>
   <a href="#start">Getting started</a>
@@ -118,5 +131,110 @@
   </ul>
 </section>
 </main>
+</div>
+<div data-lang="es">
+<main>
+<nav>
+  <a href="#es-start">Primeros pasos</a>
+  <a href="#es-kick">Kick</a>
+  <a href="#es-twitch">Twitch</a>
+  <a href="#es-chaturbate">Chaturbate</a>
+  <a href="#es-stripchat">Stripchat</a>
+  <a href="#es-play">Cómo se juega</a>
+</nav>
+
+<section id="es-start">
+  <h2>Primeros pasos</h2>
+  <ol>
+    <li>Deja las carpetas <code>lists</code> y <code>extension</code> junto a <code>StreamingGames.exe</code>.</li>
+    <li>Haz clic en <b>Controls</b> (arriba a la derecha). La parte <b>CHAT ROOMS</b> está a la izquierda y los ajustes de <b>GAME</b> a la derecha.</li>
+    <li>Configura uno o más chats como se explica abajo y pulsa <b>Connect</b> en cada uno. Puedes leer los cuatro a la vez.</li>
+    <li>Cada chat tiene un punto arriba a la derecha: <b>K</b> Kick, <b>T</b> Twitch, <b>C</b> Chaturbate, <b>S</b> Stripchat. Rosa significa que se está leyendo su chat; pasa el ratón por encima de un punto para ver su estado.</li>
+    <li>Marca <b>connect on start</b> para conectar los chats configurados cada vez que se abre el programa.</li>
+    <li>Elige el juego, la lista de palabras y el número de rondas en la barra superior y pulsa <b>START</b>.</li>
+  </ol>
+  <p class="note">Todo lo que rellenas se guarda en <code>settings.json</code> junto al programa, y en ningún otro sitio.</p>
+</section>
+
+<section id="es-kick">
+  <h2><span class="dot">K</span>Kick</h2>
+  <ol>
+    <li>Escribe el nombre de tu canal de Kick en la casilla <b>Kick</b> (lo que va después de <code>kick.com/</code>).</li>
+    <li>Pulsa <b>Connect</b>.</li>
+  </ol>
+  <p class="note">No hace falta iniciar sesión. El ID del chatroom se busca solo; rellena la casilla <b>chatroom</b> solo si eso falla.</p>
+  <p class="trouble"><b>¿No lee el chat?</b> Comprueba el nombre del canal, pulsa Disconnect y luego Connect, y pasa el ratón por el punto K para ver el estado.</p>
+</section>
+
+<section id="es-twitch">
+  <h2><span class="dot">T</span>Twitch</h2>
+  <ol>
+    <li>Escribe el nombre de tu canal de Twitch en la casilla <b>Twitch</b> (lo que va después de <code>twitch.tv/</code>).</li>
+    <li>Pulsa <b>Connect</b>.</li>
+  </ol>
+  <p class="note">No hace falta iniciar sesión: el chat se lee de forma anónima.</p>
+  <p class="trouble"><b>¿No lee el chat?</b> Comprueba el nombre del canal; el estado junto a la casilla indica cuándo se ha entrado en el canal.</p>
+</section>
+
+<section id="es-chaturbate">
+  <h2><span class="dot">C</span>Chaturbate</h2>
+  <p>El chat de Chaturbate se lee con la Events API oficial de Chaturbate. Necesitas un enlace con un token privado, que se crea una sola vez:</p>
+  <ol>
+    <li>Inicia sesión en chaturbate.com y ve a <code>chaturbate.com/statsapi/authtoken/</code>.</li>
+    <li>Crea un token nuevo con el permiso <b>Events API</b> marcado.</li>
+    <li>Copia el enlace de <b>Events API</b> que aparece (empieza por <code>https://eventsapi.chaturbate.com/events/</code>).</li>
+    <li>Pégalo en la casilla <b>Chaturbate</b> de Controls (clic derecho → Paste, o <kbd>Ctrl</kbd>+<kbd>V</kbd>). Si pegas el texto de toda la página, el programa saca el enlace por sí solo.</li>
+    <li>Pulsa <b>Connect</b>.</li>
+  </ol>
+  <p class="note">El enlace funciona como una contraseña: no lo muestres en directo ni lo compartas. En Controls se ve como puntos. Si alguna vez se filtra, borra el token en esa página y crea uno nuevo.</p>
+  <p class="trouble"><b>¿No lee el chat?</b> Si el estado dice "refused", el token se ha borrado o no tiene el permiso Events API: crea uno nuevo.</p>
+</section>
+
+<section id="es-stripchat">
+  <h2><span class="dot">S</span>Stripchat</h2>
+  <p>Stripchat no tiene un feed público del chat, así que el chat se lee desde la página de tu propia sala en Chrome con una pequeña extensión que viene con el programa, <b>Streaming Games Bridge</b>. Solo lee el chat; nunca publica nada. Se configura una sola vez:</p>
+  <ol>
+    <li>En Chrome, abre <code>chrome://extensions</code> y activa el <b>Modo de desarrollador</b> (arriba a la derecha).</li>
+    <li>Haz clic en <b>Cargar descomprimida</b> y elige la carpeta <code>extension</code> que está junto al programa. El botón <b>Extension folder</b> de Controls la abre.</li>
+    <li>En Controls, pulsa <b>Copy key</b> en la fila de Stripchat.</li>
+    <li>En Chrome, haz clic en el icono de la pieza de puzle → <b>Streaming Games Bridge</b>, pega la clave y pulsa <b>Save</b>. Cuando hayas pulsado Connect, debería decir <i>Connected to Streaming Games</i>.</li>
+    <li>Pulsa <b>Connect</b> en la fila de Stripchat de Controls.</li>
+    <li>Abre tu propia sala, <code>stripchat.com/&lt;tu nombre&gt;</code>, en Chrome con la sesión iniciada, o <b>recárgala</b> si ya estaba abierta. En unos 20 segundos el estado dice <i>Reading Stripchat chat of …</i> y el punto S se pone rosa.</li>
+  </ol>
+  <p class="note">Deja esa pestaña de Chrome abierta mientras haces directo. La extensión solo habla con Streaming Games en tu propio PC, y el programa rechaza todo lo que no lleve la clave. <b>New key</b> crea una clave nueva; vuelve a pegarla en la extensión.</p>
+  <p class="trouble"><b>"Extension connected; open (or reload) your own Stripchat room"</b>: recarga la página de tu sala; la extensión solo funciona en páginas abiertas después de instalarla o actualizarla.<br>
+  <b>"Waiting for the Streaming Games Bridge extension"</b>: comprueba la clave en la extensión y que la extensión esté activada.<br>
+  <b>Después de actualizar Streaming Games</b>: en <code>chrome://extensions</code> pulsa recargar ⟳ en Streaming Games Bridge y luego recarga la página de tu sala.<br>
+  <b>¿Usas también ChatAll?</b> Pueden funcionar a la vez: ChatAll tiene su propia extensión.</p>
+</section>
+
+<section id="es-play">
+  <h2>Cómo se juega</h2>
+  <ul>
+    <li>Los espectadores juegan escribiendo su respuesta en el chat. Los puntos aparecen en la franja de clasificación bajo la barra superior.</li>
+    <li><b>Anagram</b>: encuentra palabras con las letras desordenadas. <b>Word Guess</b>: adivina la palabra secreta; los colores muestran qué letras son correctas. <b>Word Search</b>: encuentra las palabras escondidas en la cuadrícula.</li>
+    <li>Escribe en la casilla de abajo y pulsa <b>ENTER</b> para jugar tú también, incluso sin directo.</li>
+    <li><b>Ignore</b> (en Controls) deja fuera bots como StreamElements: escribe sus nombres separados por comas.</li>
+    <li>Desmarca <b>Chat</b> en la barra superior para ocultar la columna del chat y dejar más espacio al juego.</li>
+  </ul>
+</section>
+</main>
+</div>
+<script>
+  // EN / ES: remembers the choice; the first time it follows the browser's language.
+  const set = (l) => {
+    document.body.classList.toggle("es", l === "es");
+    document.documentElement.lang = l;
+    document.title = l === "es" ? "Streaming Games – Ayuda" : "Streaming Games – Help";
+    document.querySelectorAll(".langs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === l)));
+    try { localStorage.setItem("sg-help-lang", l); } catch {}
+  };
+  let start = "en";
+  try { start = localStorage.getItem("sg-help-lang") || ""; } catch {}
+  if (!start) start = /^es/i.test(navigator.language || "") ? "es" : "en";
+  if (location.hash.startsWith("#es-")) start = "es";
+  set(start);
+  document.querySelectorAll(".langs button").forEach((b) => (b.onclick = () => set(b.dataset.set)));
+</script>
 </body>
 </html>
