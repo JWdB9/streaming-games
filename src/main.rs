@@ -589,7 +589,7 @@ impl App {
                     if ui.button(label).clicked() {
                         self.show_controls = !self.show_controls;
                     }
-                    ui.checkbox(&mut self.settings.show_chat, "Chat").on_hover_text("Show the chat list under the leaderboard");
+                    ui.checkbox(&mut self.settings.show_chat, "Chat").on_hover_text("Show the chat list on the right");
                     if self.settings.show_chat != chat_before {
                         self.save_settings();
                     }
@@ -786,37 +786,43 @@ impl App {
         });
     }
 
-    fn side_panel(&mut self, ui: &mut egui::Ui) {
-        // Without the chat the column only holds the leaderboard, so it is narrower.
-        let (id, width) = if self.settings.show_chat { ("side", 300.0) } else { ("side_lb", 250.0) };
-        egui::Panel::right(id).resizable(true).default_size(width).frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
-            ui.label(RichText::new("LEADERBOARD").size(18.0).strong().color(PINK));
+    /// One-line leaderboard under the top bar: the best players with total and this round.
+    fn leaderboard_strip(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("leaderboard").show_separator_line(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 8 })).show(ui, |ui| {
             let mut top: Vec<(&String, &Score)> = self.scores.iter().collect();
             top.sort_by(|a, b| b.1.points.cmp(&a.1.points).then(a.0.cmp(b.0)));
-            if top.is_empty() {
-                ui.label(RichText::new("Type words in chat to score!").color(MUTED));
-            } else {
-                egui::Grid::new("lb").num_columns(4).spacing([10.0, 4.0]).show(ui, |ui| {
-                    ui.label("");
-                    ui.label("");
-                    ui.label(RichText::new("ROUND").size(12.0).color(MUTED));
-                    ui.label(RichText::new("TOTAL").size(12.0).color(MUTED));
-                    ui.end_row();
-                    for (i, (name, s)) in top.iter().take(10).enumerate() {
-                        let this_round = self.round_scores.get(*name).map_or(0, |r| r.points);
-                        ui.label(RichText::new(format!("{}.", i + 1)).color(MUTED).size(16.0));
-                        ui.label(RichText::new(*name).color(rgb(s.color)).size(16.0).strong());
-                        let round_text = if this_round > 0 { format!("+{this_round}") } else { "–".to_string() };
-                        ui.label(RichText::new(round_text).size(16.0).color(if this_round > 0 { PINK } else { MUTED }));
-                        ui.label(RichText::new(format!("{}", s.points)).size(16.0).strong().color(Color32::WHITE));
-                        ui.end_row();
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("LEADERBOARD").size(15.0).strong().color(PINK));
+                ui.add_space(8.0);
+                if top.is_empty() {
+                    ui.label(RichText::new("Type words in chat to score!").size(16.0).color(MUTED));
+                    return;
+                }
+                for (i, (name, s)) in top.iter().enumerate() {
+                    // Stop when the line is full rather than wrapping.
+                    if ui.available_width() < 150.0 {
+                        break;
                     }
-                });
-            }
-            if !self.settings.show_chat {
-                return;
-            }
-            ui.add_space(14.0);
+                    if i > 0 {
+                        ui.label(RichText::new("·").size(16.0).color(MUTED));
+                    }
+                    ui.label(RichText::new(format!("{}.", i + 1)).size(16.0).color(MUTED));
+                    ui.label(RichText::new(truncate(name, 16)).size(17.0).strong().color(rgb(s.color)));
+                    ui.label(RichText::new(s.points.to_string()).size(17.0).strong().color(Color32::WHITE));
+                    let this_round = self.round_scores.get(*name).map_or(0, |r| r.points);
+                    if this_round > 0 {
+                        ui.label(RichText::new(format!("+{this_round}")).size(13.0).color(PINK));
+                    }
+                }
+            });
+        });
+    }
+
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
+        if !self.settings.show_chat {
+            return;
+        }
+        egui::Panel::right("side").resizable(true).default_size(280.0).frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             ui.label(RichText::new("CHAT").size(18.0).strong().color(PINK));
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 for f in &self.feed {
@@ -1014,6 +1020,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
         self.top_bar(ui);
+        self.leaderboard_strip(ui);
         self.controls(ui);
         self.side_panel(ui);
         self.guess_bar(ui);
