@@ -177,6 +177,7 @@ impl App {
             .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
         let mut settings = settings;
+        settings.chaturbate_url = chaturbate::clean_url(&settings.chaturbate_url);
         // A chosen word set always uses its own files (also moves old settings to lists/).
         if let Some((_, list, base)) = WORD_SETS.iter().find(|w| w.0 == settings.word_set) {
             settings.word_list = list.to_string();
@@ -735,7 +736,7 @@ impl App {
                             .on_hover_text("Paste your Events API URL from chaturbate.com/statsapi/authtoken/ (make a token with the Events API permission). It is kept only in settings.json on this PC.")
                             .changed()
                         {
-                            self.settings.chaturbate_url = cb_url.trim().to_string();
+                            self.settings.chaturbate_url = chaturbate::clean_url(&cb_url);
                             changed = true;
                         }
                         ui.label(RichText::new(if cb_name.is_empty() { String::new() } else { cb_name }).color(MUTED));

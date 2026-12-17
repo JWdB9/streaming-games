@@ -17,9 +17,26 @@ const HOSTS: [&str; 2] = ["https://eventsapi.chaturbate.com/events/", "https://e
 /// Seconds the server may hold a poll open before answering with no events.
 const LONG_POLL: u32 = 10;
 
+/// Finds the Events API URL in what was pasted: the bare URL, or the page text a browser
+/// shows when the URL is opened (`{"events":[],"nextUrl":"https://…"}`).
+/// Returns just `https://…/events/<username>/<token>/`.
+pub fn clean_url(pasted: &str) -> String {
+    for h in HOSTS {
+        if let Some(i) = pasted.find(h) {
+            let rest = &pasted[i + h.len()..];
+            let parts: Vec<&str> = rest.split(['/', '?', '"', ' ', '\n', '\r']).take(2).collect();
+            if parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty() {
+                return format!("{h}{}/{}/", parts[0], parts[1]);
+            }
+        }
+    }
+    pasted.trim().to_string()
+}
+
 /// Checks the pasted Events API URL; returns the start URL to poll.
 pub fn check_url(url: &str) -> Result<String, String> {
-    let url = url.trim();
+    let url = clean_url(url);
+    let url = url.as_str();
     let Some(host) = HOSTS.iter().find(|h| url.starts_with(**h)) else {
         return Err("paste the Events API URL (https://eventsapi.chaturbate.com/events/…)".into());
     };
@@ -32,9 +49,10 @@ pub fn check_url(url: &str) -> Result<String, String> {
 
 /// The username in an Events API URL (for the status line; never shows the token).
 pub fn user_of(url: &str) -> String {
+    let url = clean_url(url);
     HOSTS
         .iter()
-        .find_map(|h| url.trim().strip_prefix(*h))
+        .find_map(|h| url.strip_prefix(*h))
         .and_then(|rest| rest.split('/').next())
         .unwrap_or("")
         .to_string()
@@ -177,6 +195,10 @@ mod tests {
         assert!(check_url("https://example.com/events/a/b/").is_err());
         assert!(check_url("https://eventsapi.chaturbate.com/events/jwdb9/").is_err());
         assert_eq!(user_of("https://eventsapi.chaturbate.com/events/jwdb9/secret/"), "jwdb9");
+        // Page text copied from the browser instead of the link.
+        let page = r#"{"events":[],"nextUrl":"https://eventsapi.chaturbate.com/events/jwdb9/Tok123/?i=17975&timeout=10"}"#;
+        assert_eq!(clean_url(page), "https://eventsapi.chaturbate.com/events/jwdb9/Tok123/");
+        assert_eq!(check_url(page).unwrap(), "https://eventsapi.chaturbate.com/events/jwdb9/Tok123/?timeout=10");
     }
 
     #[test]
