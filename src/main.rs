@@ -706,21 +706,27 @@ impl App {
                         }
                         ui.label(RichText::new(&self.dict_msg).color(MUTED));
                     });
-                    ui.horizontal_wrapped(|ui| {
+                    // Timings.
+                    ui.horizontal(|ui| {
                         changed |= ui.add(egui::DragValue::new(&mut self.settings.round_secs).range(15..=900).prefix("round ").suffix(" s")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.shuffle_secs).range(0..=300).prefix("shuffle every ").suffix(" s")).changed();
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.hint_secs).range(0..=300).prefix("hint every ").suffix(" s")).changed();
+                    });
+                    // Word lengths.
+                    ui.horizontal(|ui| {
                         changed |= ui.add(egui::DragValue::new(&mut self.settings.min_len).range(3..=6).prefix("min word ")).changed();
                         changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(3..=10).prefix("start letters ")).changed();
                         changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
-                        changed |= ui.add(egui::DragValue::new(&mut self.settings.pass_percent).range(10..=100).prefix("goal ").suffix(" %")).changed();
-                        changed |= ui.add(egui::DragValue::new(&mut self.settings.hint_secs).range(0..=300).prefix("hint every ").suffix(" s")).changed();
-                        changed |= ui.add(egui::DragValue::new(&mut self.settings.shuffle_secs).range(0..=300).prefix("shuffle every ").suffix(" s")).changed();
                     });
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.pass_percent).range(10..=100).prefix("goal ").suffix(" %")).changed();
                         if ui.button("Shuffle").clicked() {
                             if let Some(r) = &mut self.round {
                                 r.shuffle(&mut self.rng);
                             }
                         }
+                    });
+                    ui.horizontal(|ui| {
                         if ui.button("Hint").clicked() {
                             if let Some(r) = &mut self.round {
                                 r.hint(&mut self.rng);
