@@ -673,7 +673,7 @@ impl App {
                         open_help();
                     }
                     ui.add_space(8.0);
-                    // One dot per chat: pink = reading, grey = not connected (hover for details).
+                    // One dot per chat in the site's colour while it is read, grey when not (hover for details).
                     // Right to left: Stripchat, Chaturbate, Twitch, Kick (a chat with no channel set gets no dot).
                     let chats = [
                         ("S", "Stripchat", self.sc_connected, self.sc.is_some(), self.sc_status.clone()),
@@ -682,12 +682,19 @@ impl App {
                         ("K", "Kick", self.connected, true, self.kick_status.clone()),
                     ];
                     for (letter, platform, on, set, status) in chats {
+                        // Site colours: Stripchat red, Chaturbate orange, Twitch purple, Kick green.
+                        let (site, ink) = match letter {
+                            "S" => (Color32::from_rgb(0xE8, 0x2C, 0x3C), Color32::WHITE),
+                            "C" => (Color32::from_rgb(0xF4, 0x73, 0x21), Color32::WHITE),
+                            "T" => (Color32::from_rgb(0x91, 0x46, 0xFF), Color32::WHITE),
+                            _ => (Color32::from_rgb(0x53, 0xFC, 0x18), Color32::from_rgb(0x0B, 0x0E, 0x0F)),
+                        };
                         if !set {
                             continue;
                         }
                         let (r, resp) = ui.allocate_exact_size(Vec2::new(22.0, 22.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 10.0, if on { PINK } else { SLOT });
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, FontId::proportional(12.0), if on { Color32::WHITE } else { MUTED });
+                        ui.painter().circle_filled(r.center(), 10.0, if on { site } else { SLOT });
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, FontId::proportional(12.0), if on { ink } else { MUTED });
                         resp.on_hover_text(format!("{platform}: {status}"));
                     }
                     ui.add_space(10.0);
