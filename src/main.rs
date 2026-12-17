@@ -41,6 +41,8 @@ struct Settings {
     hint_secs: u64,
     shuffle_secs: u64,
     auto_connect: bool,
+    /// Show the chat list under the leaderboard.
+    show_chat: bool,
     /// Comma-separated chat names whose messages are dropped (bots).
     ignore_users: String,
 }
@@ -65,6 +67,7 @@ impl Default for Settings {
             hint_secs: 30,
             shuffle_secs: 20,
             auto_connect: true,
+            show_chat: true,
             ignore_users: "StreamElements".into(),
         }
     }
@@ -582,8 +585,13 @@ impl App {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.show_controls { "Hide controls" } else { "Controls" };
+                    let chat_before = self.settings.show_chat;
                     if ui.button(label).clicked() {
                         self.show_controls = !self.show_controls;
+                    }
+                    ui.checkbox(&mut self.settings.show_chat, "Chat").on_hover_text("Show the chat list under the leaderboard");
+                    if self.settings.show_chat != chat_before {
+                        self.save_settings();
                     }
                     if ui.button("New game").on_hover_text("Start over: round 1, level 1, clear the leaderboard").clicked() {
                         self.start_screen();
@@ -779,7 +787,9 @@ impl App {
     }
 
     fn side_panel(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::right("side").resizable(true).default_size(300.0).frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
+        // Without the chat the column only holds the leaderboard, so it is narrower.
+        let (id, width) = if self.settings.show_chat { ("side", 300.0) } else { ("side_lb", 250.0) };
+        egui::Panel::right(id).resizable(true).default_size(width).frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             ui.label(RichText::new("LEADERBOARD").size(18.0).strong().color(PINK));
             let mut top: Vec<(&String, &Score)> = self.scores.iter().collect();
             top.sort_by(|a, b| b.1.points.cmp(&a.1.points).then(a.0.cmp(b.0)));
@@ -802,6 +812,9 @@ impl App {
                         ui.end_row();
                     }
                 });
+            }
+            if !self.settings.show_chat {
+                return;
             }
             ui.add_space(14.0);
             ui.label(RichText::new("CHAT").size(18.0).strong().color(PINK));
