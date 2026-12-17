@@ -33,6 +33,10 @@ pub struct KickHandle {
 }
 
 impl KickHandle {
+    pub fn new(rx: Receiver<KickEvent>, stop: Arc<AtomicBool>) -> KickHandle {
+        KickHandle { rx, stop }
+    }
+
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
@@ -146,7 +150,7 @@ fn session(room: u64, channel_id: u64, tx: &Sender<KickEvent>, stop: &AtomicBool
 }
 
 /// A read timeout lets the loop notice the stop flag.
-fn set_timeout(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
+pub fn set_timeout(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
     let t = Some(Duration::from_millis(500));
     match ws.get_mut() {
         MaybeTlsStream::Plain(s) => {

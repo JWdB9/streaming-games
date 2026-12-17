@@ -2,6 +2,7 @@
 
 mod game;
 mod kick;
+mod twitch;
 mod modes;
 mod style;
 
@@ -23,6 +24,8 @@ struct Settings {
     game: String,
     channel: String,
     chatroom_id: u64,
+    /// Twitch channel name (twitch.tv/<name>); empty = no Twitch chat.
+    twitch_channel: String,
     /// Name from WORD_SETS, or "Custom" for the two paths below.
     word_set: String,
     word_list: String,
@@ -48,6 +51,7 @@ impl Default for Settings {
             game: GameKind::Anagram.name().into(),
             channel: "mercedes456".into(),
             chatroom_id: 0,
+            twitch_channel: String::new(),
             word_set: WORD_SETS[0].0.into(),
             word_list: "lists/words.txt".into(),
             base_list: "lists/base_words.txt".into(),
@@ -147,6 +151,9 @@ struct App {
     kick: Option<kick::KickHandle>,
     kick_status: String,
     connected: bool,
+    twitch: Option<kick::KickHandle>,
+    twitch_status: String,
+    twitch_connected: bool,
     show_controls: bool,
     test_guess: String,
     banner: Option<(String, Color32, Instant)>,
@@ -204,6 +211,9 @@ impl App {
             kick: None,
             kick_status: "Not connected".into(),
             connected: false,
+            twitch: None,
+            twitch_status: "Not connected".into(),
+            twitch_connected: false,
             show_controls: false,
             test_guess: String::new(),
             banner: None,
@@ -215,6 +225,9 @@ impl App {
         }
         if app.settings.auto_connect && !app.settings.channel.trim().is_empty() {
             app.connect(&cc.egui_ctx);
+        }
+        if app.settings.auto_connect && !app.settings.twitch_channel.trim().is_empty() {
+            app.connect_twitch(&cc.egui_ctx);
         }
         app
     }
@@ -249,6 +262,17 @@ impl App {
     fn connect(&mut self, ctx: &egui::Context) {
         self.kick = Some(kick::start(self.settings.channel.clone(), self.settings.chatroom_id, ctx.clone()));
         self.connected = false;
+    }
+
+    fn connect_twitch(&mut self, ctx: &egui::Context) {
+        self.twitch = Some(twitch::start(self.settings.twitch_channel.clone(), ctx.clone()));
+        self.twitch_connected = false;
+    }
+
+    fn disconnect_twitch(&mut self) {
+        self.twitch = None;
+        self.twitch_connected = false;
+        self.twitch_status = "Not connected".into();
     }
 
     fn disconnect(&mut self) {
@@ -416,6 +440,21 @@ impl App {
                 events.push(ev);
             }
         }
+        if let Some(t) = &self.twitch {
+            while let Ok(ev) = t.rx.try_recv() {
+                match ev {
+                    kick::KickEvent::Status(s) => {
+                        self.twitch_status = s;
+                        self.twitch_connected = false;
+                    }
+                    kick::KickEvent::Connected(_) => {
+                        self.twitch_connected = true;
+                        self.twitch_status = format!("Reading Twitch chat of {}", self.settings.twitch_channel.trim());
+                    }
+                    chat => events.push(chat),
+                }
+            }
+        }
         for ev in events {
             match ev {
                 kick::KickEvent::Status(s) => {
@@ -519,10 +558,17 @@ impl App {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let dot = if self.connected { PINK } else { MUTED };
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 7.0, dot);
-                    resp.on_hover_text(&self.kick_status);
+                    // One dot per chat: pink = reading, grey = not connected (hover for details).
+                    let chats = [("T", self.twitch_connected, self.twitch.is_some(), self.twitch_status.clone()), ("K", self.connected, self.kick.is_some(), self.kick_status.clone())];
+                    for (letter, on, active, status) in chats {
+                        if !active && letter == "T" && self.settings.twitch_channel.trim().is_empty() {
+                            continue;
+                        }
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(22.0, 22.0), Sense::hover());
+                        ui.painter().circle_filled(r.center(), 10.0, if on { PINK } else { SLOT });
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, FontId::proportional(12.0), if on { Color32::WHITE } else { MUTED });
+                        resp.on_hover_text(if letter == "K" { format!("Kick: {status}") } else { format!("Twitch: {status}") });
+                    }
                     ui.add_space(10.0);
                     if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
                         let rem = self.round_remaining().as_secs();
@@ -603,13 +649,27 @@ impl App {
                 } else if ui.button("Connect").clicked() {
                     self.connect(&ctx);
                 }
+                ui.separator();
+                ui.label("Twitch channel:");
+                changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.twitch_channel).desired_width(110.0).hint_text("none")).changed();
+                if self.twitch.is_some() {
+                    if ui.button("Disconnect").on_hover_text("Stop reading Twitch chat").clicked() {
+                        self.disconnect_twitch();
+                    }
+                } else if ui.add_enabled(!self.settings.twitch_channel.trim().is_empty(), egui::Button::new("Connect")).clicked() {
+                    self.connect_twitch(&ctx);
+                }
+                ui.separator();
                 changed |= ui.checkbox(&mut self.settings.auto_connect, "connect on start").changed();
                 ui.label("Ignore:");
                 changed |= ui
                     .add(egui::TextEdit::singleline(&mut self.settings.ignore_users).desired_width(160.0).hint_text("bot names, comma-separated"))
                     .on_hover_text("Messages from these chat names are left out of the game and the chat list")
                     .changed();
-                ui.label(RichText::new(&self.kick_status).color(MUTED));
+                ui.label(RichText::new(format!("Kick: {}", self.kick_status)).color(MUTED));
+                if self.twitch.is_some() {
+                    ui.label(RichText::new(format!("Twitch: {}", self.twitch_status)).color(MUTED));
+                }
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label("Words:");
@@ -678,6 +738,7 @@ impl App {
                     egui::TextEdit::singleline(&mut self.test_guess)
                         .font(FontId::proportional(24.0))
                         .margin(Vec2::new(12.0, 8.0))
+                        .background_color(SLOT)
                         .hint_text(RichText::new("type a word").size(20.0)),
                 );
                 let enter_key = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
