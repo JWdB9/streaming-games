@@ -51,6 +51,8 @@ struct Settings {
     auto_connect: bool,
     /// Show the chat list on the right.
     show_chat: bool,
+    /// Show the "type a word" box and ENTER button, to play on this PC.
+    play_local: bool,
     /// Comma-separated chat names whose messages are dropped (bots).
     ignore_users: String,
 }
@@ -79,6 +81,7 @@ impl Default for Settings {
             shuffle_secs: 20,
             auto_connect: true,
             show_chat: true,
+            play_local: false,
             ignore_users: "StreamElements".into(),
         }
     }
@@ -89,15 +92,22 @@ const WORD_SETS: [(&str, &str, &str); 10] = [
     ("English - all words", "lists/words.txt", "lists/base_words.txt"),
     ("English - common words", "lists/words_common.txt", "lists/base_words.txt"),
     ("English - A1 level", "lists/words_a1.txt", "lists/base_words_a1.txt"),
-    ("English - A2 level", "lists/words_a2.txt", "lists/base_words_a2.txt"),
-    ("English - B1 level", "lists/words_b1.txt", "lists/base_words_b1.txt"),
+    ("English - A1 + A2", "lists/words_a2.txt", "lists/base_words_a2.txt"),
+    ("English - A1 to B1", "lists/words_b1.txt", "lists/base_words_b1.txt"),
     ("English - dirty words", "lists/words_dirty.txt", "lists/base_words_dirty.txt"),
     ("Spanish - common words", "lists/words_es.txt", "lists/base_words_es.txt"),
     ("Spanish - A1 level", "lists/words_es_a1.txt", "lists/base_words_es_a1.txt"),
-    ("Spanish - A2 level", "lists/words_es_a2.txt", "lists/base_words_es_a2.txt"),
-    ("Spanish - B1 level", "lists/words_es_b1.txt", "lists/base_words_es_b1.txt"),
+    ("Spanish - A1 + A2", "lists/words_es_a2.txt", "lists/base_words_es_a2.txt"),
+    ("Spanish - A1 to B1", "lists/words_es_b1.txt", "lists/base_words_es_b1.txt"),
 ];
 const CUSTOM: &str = "Custom";
+/// Old word set names (before the levels were named as the totals they are).
+const OLD_WORD_SETS: [(&str, &str); 4] = [
+    ("English - A2 level", "English - A1 + A2"),
+    ("English - B1 level", "English - A1 to B1"),
+    ("Spanish - A2 level", "Spanish - A1 + A2"),
+    ("Spanish - B1 level", "Spanish - A1 to B1"),
+];
 
 const STRIPCHAT_HELP: &str = "Stripchat chat is read from your own room page in Chrome, the same way ChatAll does it:\n\
 1. Chrome → chrome://extensions → turn on Developer mode → Load unpacked → pick the 'extension' folder (Extension folder button).\n\
@@ -179,6 +189,8 @@ struct App {
     /// Round number in the current game, from 1.
     round_no: u32,
     feed: VecDeque<FeedItem>,
+    /// Main words of recent rounds, so they are not used again soon.
+    recent_words: VecDeque<String>,
     kick: Option<kick::KickHandle>,
     kick_status: String,
     connected: bool,
@@ -210,6 +222,9 @@ impl App {
             settings.stripchat_key = stripchat::new_key();
         }
         // A chosen word set always uses its own files (also moves old settings to lists/).
+        if let Some((_, new)) = OLD_WORD_SETS.iter().find(|o| o.0 == settings.word_set) {
+            settings.word_set = new.to_string();
+        }
         if let Some((_, list, base)) = WORD_SETS.iter().find(|w| w.0 == settings.word_set) {
             settings.word_list = list.to_string();
             settings.base_list = base.to_string();
@@ -250,6 +265,7 @@ impl App {
             round_scores: HashMap::new(),
             round_no: 1,
             feed: VecDeque::new(),
+            recent_words: VecDeque::new(),
             kick: None,
             kick_status: "Not connected".into(),
             connected: false,
@@ -445,9 +461,16 @@ impl App {
             hint_secs: st.hint_secs,
             shuffle_secs: st.shuffle_secs,
             pass_percent: st.pass_percent,
+            avoid: self.recent_words.iter().cloned().collect(),
         };
         match modes::new_round(GameKind::from_name(&st.game), dict, &mut self.rng, &cfg) {
             Some(m) => {
+                if let Some(w) = m.main_word() {
+                    self.recent_words.push_back(w);
+                    while self.recent_words.len() > 10 {
+                        self.recent_words.pop_front();
+                    }
+                }
                 self.round = Some(m);
                 self.round_started = Instant::now();
                 self.round_duration = Duration::from_secs(self.settings.round_secs.max(15));
@@ -507,8 +530,10 @@ impl App {
                 }
             }
         }
-        self.feed.push_front(FeedItem { user, color, text, kind });
-        self.feed.truncate(60);
+        self.feed.push_back(FeedItem { user, color, text, kind });
+        while self.feed.len() > 60 {
+            self.feed.pop_front();
+        }
     }
 
     fn tick(&mut self, ctx: &egui::Context) {
@@ -744,6 +769,18 @@ impl App {
                     }
                 });
             });
+            // Third line: word lengths, under the rounds and game choices.
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut changed = false;
+                    changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
+                    changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(3..=10).prefix("start letters ")).changed();
+                    changed |= ui.add(egui::DragValue::new(&mut self.settings.min_len).range(3..=6).prefix("min word ")).changed();
+                    if changed {
+                        self.save_settings();
+                    }
+                });
+            });
             ui.add_space(4.0);
             if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
                 let frac = self.round_remaining().as_secs_f32() / self.round_duration.as_secs_f32().max(1.0);
@@ -900,14 +937,12 @@ impl App {
                         changed |= ui.add(egui::DragValue::new(&mut self.settings.shuffle_secs).range(0..=300).prefix("shuffle every ").suffix(" s")).changed();
                         changed |= ui.add(egui::DragValue::new(&mut self.settings.hint_secs).range(0..=300).prefix("hint every ").suffix(" s")).changed();
                     });
-                    // Word lengths.
-                    ui.horizontal(|ui| {
-                        changed |= ui.add(egui::DragValue::new(&mut self.settings.min_len).range(3..=6).prefix("min word ")).changed();
-                        changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(3..=10).prefix("start letters ")).changed();
-                        changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
-                    });
                     ui.horizontal(|ui| {
                         changed |= ui.add(egui::DragValue::new(&mut self.settings.pass_percent).range(10..=100).prefix("goal ").suffix(" %")).changed();
+                        changed |= ui
+                            .checkbox(&mut self.settings.play_local, "Play locally")
+                            .on_hover_text("Show the \"type a word\" box and ENTER button, to play on this PC")
+                            .changed();
                         if ui.button("Shuffle").clicked() {
                             if let Some(r) = &mut self.round {
                                 r.shuffle(&mut self.rng);
@@ -940,6 +975,9 @@ impl App {
 
     /// Guess box + Enter button at the bottom of the play area, so the host can play too.
     fn guess_bar(&mut self, ui: &mut egui::Ui) {
+        if !self.settings.play_local {
+            return;
+        }
         egui::Panel::bottom("guess").show_separator_line(false).frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: 6, bottom: 18 })).show(ui, |ui| {
             let (box_w, btn_w, h) = (320.0, 110.0, 44.0);
             ui.horizontal(|ui| {
@@ -1004,7 +1042,7 @@ impl App {
         }
         egui::Panel::right("side").resizable(true).default_size(280.0).frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             ui.label(RichText::new("CHAT").size(18.0).strong().color(PINK));
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
                 for f in &self.feed {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
@@ -1040,7 +1078,7 @@ impl App {
                 Some((name, s)) => {
                     ui.label(RichText::new("WINNER").size(18.0).color(MUTED));
                     ui.label(RichText::new(name.as_str()).size(40.0).strong().color(rgb(s.color)));
-                    ui.label(RichText::new(format!("{} points · {} {}", s.points, s.words, if s.words == 1 { "word" } else { "words" })).size(22.0).color(Color32::WHITE));
+                    ui.label(RichText::new(format!("{} points", s.points)).size(22.0).color(Color32::WHITE));
                 }
                 None => {
                     ui.label(RichText::new("Nobody scored this game").size(28.0).color(Color32::WHITE));
@@ -1110,7 +1148,7 @@ impl App {
                     painter.text(
                         Pos2::new(area.center().x, msg_y + 40.0),
                         Align2::CENTER_CENTER,
-                        format!("Round MVP: {name} ({} {}, {} pts)", s.words, if s.words == 1 { "word" } else { "words" }, s.points),
+                        format!("Round MVP: {name} ({} pts)", s.points),
                         FontId::proportional(18.0),
                         rgb(s.color),
                     );

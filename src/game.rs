@@ -104,7 +104,7 @@ impl Dict {
     }
 
     /// Picks a base word of `base_len` letters with a playable number of sub-words.
-    pub fn make_round(&self, rng: &mut Rng, base_len: usize, min_len: usize, max_words: usize) -> Option<(String, Vec<String>)> {
+    pub fn make_round(&self, rng: &mut Rng, base_len: usize, min_len: usize, max_words: usize, avoid: &[String]) -> Option<(String, Vec<String>)> {
         // With a scramble list, only its words are scrambled; none of this length means
         // None, so the caller tries another length.
         let candidates: Vec<usize> = if self.base.is_empty() {
@@ -112,6 +112,7 @@ impl Dict {
         } else {
             self.base.iter().copied().filter(|&i| self.words[i].len() == base_len).collect()
         };
+        let candidates: Vec<usize> = candidates.into_iter().filter(|&i| !avoid.contains(&self.words[i])).collect();
         if candidates.is_empty() {
             return None;
         }

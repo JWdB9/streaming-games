@@ -35,16 +35,24 @@ pub struct Anagram {
 impl Anagram {
     pub fn new(dict: &Dict, rng: &mut Rng, cfg: &RoundCfg) -> Option<Anagram> {
         // Short start words (e.g. 3 letters) lower the minimum word length to match.
-        let mut len = cfg.base_len().max(3);
-        let min_len = cfg.min_len.max(3).min(len);
-        let mut made = None;
-        // Fall back to other lengths if the list has no good word of this length.
-        for _ in 0..6 {
-            made = dict.make_round(rng, len, min_len, 40);
-            if made.is_some() {
-                break;
+        let want = cfg.base_len().max(3);
+        let top = cfg.max_len.max(want).max(6);
+        let min_len = cfg.min_len.max(3).min(want);
+        // Try the level's length first, then longer ones up to max letters, then shorter ones.
+        // A word is only taken if it gives at least 6 answers; short words with few answers
+        // are kept only as a last resort (otherwise the same small word keeps coming back).
+        let lens: Vec<usize> = (want..=top).chain((3..want).rev()).collect();
+        let mut made: Option<(String, Vec<String>)> = None;
+        for len in lens {
+            if let Some(m) = dict.make_round(rng, len, min_len.min(len), 40, &cfg.avoid) {
+                if m.1.len() >= 6 {
+                    made = Some(m);
+                    break;
+                }
+                if made.as_ref().is_none_or(|b| m.1.len() > b.1.len()) {
+                    made = Some(m);
+                }
             }
-            len = if len > min_len + 1 { len - 1 } else { len + 2 };
         }
         let (base, answers) = made?;
         let mut letters: Vec<char> = base.chars().collect();
@@ -65,6 +73,16 @@ impl Anagram {
             timed_hints: 0,
             last_shuffle: Instant::now(),
         })
+    }
+
+    #[cfg(test)]
+    pub fn answer_count(&self) -> usize {
+        self.answers.len()
+    }
+
+    #[cfg(test)]
+    pub fn base_word(&self) -> &str {
+        &self.base
     }
 
     fn found_count(&self) -> usize {
@@ -95,6 +113,10 @@ pub fn goal(total: usize, pct: u32) -> usize {
 }
 
 impl Mode for Anagram {
+    fn main_word(&self) -> Option<String> {
+        Some(self.base.clone())
+    }
+
     fn progress(&self) -> Progress {
         let need = self.goal();
         let found = self.found_count();

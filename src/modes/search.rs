@@ -27,24 +27,35 @@ pub struct WordSearch {
 }
 
 impl WordSearch {
+    #[cfg(test)]
+    pub fn word_list(&self) -> Vec<&str> {
+        self.words.iter().map(|p| p.word.as_str()).collect()
+    }
+
     pub fn new(dict: &Dict, rng: &mut Rng, cfg: &RoundCfg) -> Option<WordSearch> {
         let lvl = cfg.level as usize;
         // Bigger grid, more words and more directions as the level goes up.
-        let n = (10 + (lvl - 1) / 2).min(14);
+        // Word lengths come from min word .. max letters; the grid grows to fit the longest.
+        let min_word = cfg.min_len.clamp(3, 8);
+        let max_word = cfg.max_len.clamp(min_word + 2, 12);
+        let n = (10 + (lvl - 1) / 2).min(14).max(max_word);
         let count = (8 + (lvl - 1) / 2).min(12);
-        let max_word = n.min(cfg.max_len.max(6)).min(9);
         let dirs: &[(i32, i32)] = match lvl {
             1 | 2 => &[(1, 0), (0, 1)],
             3 | 4 => &[(1, 0), (0, 1), (1, 1), (1, -1)],
             _ => &[(1, 0), (0, 1), (1, 1), (1, -1), (-1, 0), (0, -1), (-1, -1), (-1, 1)],
         };
-        let mut pool: Vec<&str> = (4..=max_word).flat_map(|l| dict.base_words_of_len(l)).collect();
+        let mut pool: Vec<&str> = (min_word..=max_word).flat_map(|l| dict.base_words_of_len(l)).collect();
         if pool.len() < count {
             return None;
         }
         for _attempt in 0..8 {
             // Pick distinct words, none inside another (so one find never gives away two).
             rng.shuffle(&mut pool);
+            // Always hide one word of the full max-letters length, if the list has one.
+            if let Some(i) = pool.iter().position(|w| w.len() == max_word) {
+                pool.swap(0, i);
+            }
             let mut chosen: Vec<&str> = Vec::new();
             for w in pool.iter().copied() {
                 if chosen.len() == count {
@@ -161,8 +172,11 @@ impl Mode for WordSearch {
         let n = self.n as f32;
         let longest = self.words.iter().map(|p| p.word.len()).max().unwrap_or(4) as f32;
         // Word slots on the right, the grid in the rest.
-        let slot_box = 24.0f32.min((area.height() - 10.0) / (self.words.len() as f32 * 1.5));
-        let slots_w = longest * (slot_box + 2.0) + 120.0;
+        // When the area is narrow (chat shown), the word list gets smaller so the grid keeps its size.
+        let slot_box = 24.0f32
+            .min((area.height() - 10.0) / (self.words.len() as f32 * 1.5))
+            .min(((area.width() * 0.32 - 110.0) / longest - 2.0).max(14.0));
+        let slots_w = longest * (slot_box + 2.0) + 110.0;
         let grid_w = (area.width() - slots_w - 30.0).max(200.0);
         let cell = (area.height() / n).min(grid_w / n).min(48.0).floor();
         let gx = area.left() + (grid_w - cell * n) / 2.0;
@@ -187,8 +201,10 @@ impl Mode for WordSearch {
         }
         for (i, &ch) in self.grid.iter().enumerate() {
             let (x, y) = ((i % self.n) as f32, (i / self.n) as f32);
-            let rect = Rect::from_min_size(Pos2::new(gx + x * cell, gy + y * cell), Vec2::splat(cell)).shrink(1.5);
-            small_box(painter, rect, Some((ch, cell_text[i])), cell_fill[i]);
+            let rect = Rect::from_min_size(Pos2::new(gx + x * cell, gy + y * cell), Vec2::splat(cell)).shrink(1.0);
+            // Grid letters fill more of their box than elsewhere, so they stay readable in a small grid.
+            painter.rect_filled(rect, cell * 0.15, cell_fill[i]);
+            painter.text(rect.center(), Align2::CENTER_CENTER, crate::game::show(ch), FontId::proportional(rect.width() * 0.78), cell_text[i]);
             if let Some(c) = cell_ring[i] {
                 painter.rect_stroke(rect, cell * 0.15, Stroke::new(3.0, c), StrokeKind::Inside);
             }

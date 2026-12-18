@@ -63,12 +63,18 @@ pub fn marks(secret: &str, guess: &str) -> Vec<Mark> {
 }
 
 impl WordGuess {
+    #[cfg(test)]
+    pub fn word_len(&self) -> usize {
+        self.word.len()
+    }
+
     pub fn new(dict: &Dict, rng: &mut Rng, cfg: &RoundCfg) -> Option<WordGuess> {
-        // Level 1–2: 5 letters, then one more every two levels (up to max letters).
-        let want = (5 + (cfg.level as usize - 1) / 2).min(cfg.max_len.max(5));
+        // Start letters (at least 4) at level 1–2, then one more every two levels, up to max letters.
+        let start = cfg.start_len.max(4);
+        let want = (start + (cfg.level as usize - 1) / 2).min(cfg.max_len.max(start));
         let mut len = want;
         let mut pool = dict.base_words_of_len(len);
-        for l in (4..want).rev().chain(want + 1..=8) {
+        for l in (4..want).rev().chain(want + 1..=cfg.max_len.max(want + 1)) {
             if pool.len() >= 5 {
                 break;
             }
@@ -78,7 +84,9 @@ impl WordGuess {
         if pool.is_empty() {
             return None;
         }
-        let word = pool[rng.below(pool.len())].to_string();
+        let fresh: Vec<&str> = pool.iter().copied().filter(|w| !cfg.avoid.iter().any(|a| a == w)).collect();
+        let pick = if fresh.is_empty() { &pool } else { &fresh };
+        let word = pick[rng.below(pick.len())].to_string();
         let valid: HashSet<String> = dict.words_of_len(len).into_iter().map(str::to_string).collect();
         let all: Vec<&String> = valid.iter().collect();
         let samples = (0..3).map(|_| all[rng.below(all.len())].clone()).collect();
@@ -108,6 +116,10 @@ impl WordGuess {
 }
 
 impl Mode for WordGuess {
+    fn main_word(&self) -> Option<String> {
+        Some(self.word.clone())
+    }
+
     fn progress(&self) -> Progress {
         let n = self.rows.len();
         Progress {

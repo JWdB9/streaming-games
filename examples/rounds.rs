@@ -7,7 +7,7 @@ fn main() {
         println!("{list}: {} words, base {:?}", d.len(), d.set_base_list(std::path::Path::new(base)));
         let mut rng = game::Rng::new();
         for (len, min) in [(5, 3), (6, 3), (6, 4), (7, 4), (8, 4), (9, 4)] {
-            if let Some((b, a)) = d.make_round(&mut rng, len, min, 40) {
+            if let Some((b, a)) = d.make_round(&mut rng, len, min, 40, &[]) {
                 let a: Vec<String> = a.iter().map(|w| game::show_word(w)).collect();
                 println!("  {len}/min{min}: {} -> {} words: {}", game::show_word(&b), a.len(), a.join(" "));
             }
