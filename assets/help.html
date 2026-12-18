@@ -108,14 +108,15 @@
   <p>Stripchat has no public chat feed, so the chat is read from your own room page in Chrome by a small extension that comes with the program, <b>Streaming Games Bridge</b>. It only reads chat; it never posts anything. Set it up once:</p>
   <ol>
     <li>In Chrome, open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right).</li>
-    <li>Click <b>Load unpacked</b> and pick the <code>extension</code> folder next to the program. The <b>Extension folder</b> button in Controls opens it.</li>
+    <li>Click <b>Load unpacked</b> and pick the <code>extension</code> folder next to the program: the folder that holds <code>manifest.json</code>, not the <code>StreamingGames</code> folder above it. The <b>Extension folder</b> button in Controls opens it.</li>
     <li>In Controls, press <b>Copy key</b> on the Stripchat row.</li>
     <li>In Chrome, click the puzzle-piece icon → <b>Streaming Games Bridge</b>, paste the key and press <b>Save</b>. It should say <i>Connected to Streaming Games</i> once you've pressed Connect.</li>
     <li>Press <b>Connect</b> on the Stripchat row in Controls.</li>
     <li>Open your own room, <code>stripchat.com/&lt;your name&gt;</code>, in Chrome while logged in, or <b>reload</b> it if it was already open. Within about 20 seconds the status says <i>Reading Stripchat chat of …</i> and the S dot turns red.</li>
   </ol>
   <p class="note">Keep that Chrome tab open while you stream. The extension talks only to Streaming Games on your own PC, and the program refuses anything without the key. <b>New key</b> makes a new one; paste it into the extension again.</p>
-  <p class="trouble"><b>"Extension connected; open (or reload) your own Stripchat room"</b>: reload the room page; the extension only works in pages opened after it was installed or updated.<br>
+  <p class="trouble"><b>"Manifest file is missing or unreadable"</b>: you picked the wrong folder; pick the <code>extension</code> folder itself. Versions before 1.1.13 have no extension folder.<br>
+  <b>"Extension connected; open (or reload) your own Stripchat room"</b>: reload the room page; the extension only works in pages opened after it was installed or updated.<br>
   <b>"Waiting for the Streaming Games Bridge extension"</b>: check the key in the extension, and that the extension is switched on.<br>
   <b>After updating Streaming Games</b>: in <code>chrome://extensions</code> press reload ⟳ on Streaming Games Bridge, then reload your room page.<br>
   <b>Uses ChatAll as well?</b> Both can run together: ChatAll has its own extension.</p>
@@ -196,14 +197,15 @@
   <p>Stripchat no tiene un feed público del chat, así que el chat se lee desde la página de tu propia sala en Chrome con una pequeña extensión que viene con el programa, <b>Streaming Games Bridge</b>. Solo lee el chat; nunca publica nada. Se configura una sola vez:</p>
   <ol>
     <li>En Chrome, abre <code>chrome://extensions</code> y activa el <b>Modo de desarrollador</b> (arriba a la derecha).</li>
-    <li>Haz clic en <b>Cargar descomprimida</b> y elige la carpeta <code>extension</code> que está junto al programa. El botón <b>Extension folder</b> de Controls la abre.</li>
+    <li>Haz clic en <b>Cargar descomprimida</b> y elige la carpeta <code>extension</code> que está junto al programa: la que contiene <code>manifest.json</code>, no la carpeta <code>StreamingGames</code> que está por encima. El botón <b>Extension folder</b> de Controls la abre.</li>
     <li>En Controls, pulsa <b>Copy key</b> en la fila de Stripchat.</li>
     <li>En Chrome, haz clic en el icono de la pieza de puzle → <b>Streaming Games Bridge</b>, pega la clave y pulsa <b>Save</b>. Cuando hayas pulsado Connect, debería decir <i>Connected to Streaming Games</i>.</li>
     <li>Pulsa <b>Connect</b> en la fila de Stripchat de Controls.</li>
     <li>Abre tu propia sala, <code>stripchat.com/&lt;tu nombre&gt;</code>, en Chrome con la sesión iniciada, o <b>recárgala</b> si ya estaba abierta. En unos 20 segundos el estado dice <i>Reading Stripchat chat of …</i> y el punto S se pone rojo.</li>
   </ol>
   <p class="note">Deja esa pestaña de Chrome abierta mientras haces directo. La extensión solo habla con Streaming Games en tu propio PC, y el programa rechaza todo lo que no lleve la clave. <b>New key</b> crea una clave nueva; vuelve a pegarla en la extensión.</p>
-  <p class="trouble"><b>"Extension connected; open (or reload) your own Stripchat room"</b>: recarga la página de tu sala; la extensión solo funciona en páginas abiertas después de instalarla o actualizarla.<br>
+  <p class="trouble"><b>"Falta el archivo de manifiesto o no se puede leer"</b>: elegiste la carpeta equivocada; elige la propia carpeta <code>extension</code>. Las versiones anteriores a la 1.1.13 no tienen carpeta extension.<br>
+  <b>"Extension connected; open (or reload) your own Stripchat room"</b>: recarga la página de tu sala; la extensión solo funciona en páginas abiertas después de instalarla o actualizarla.<br>
   <b>"Waiting for the Streaming Games Bridge extension"</b>: comprueba la clave en la extensión y que la extensión esté activada.<br>
   <b>Después de actualizar Streaming Games</b>: en <code>chrome://extensions</code> pulsa recargar ⟳ en Streaming Games Bridge y luego recarga la página de tu sala.<br>
   <b>¿Usas también ChatAll?</b> Pueden funcionar a la vez: ChatAll tiene su propia extensión.</p>
