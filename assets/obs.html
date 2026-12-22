@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Streaming Games</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+  // The game or the wheel for OBS (Browser source). Streaming Games sends a word game as a
+  // list of boxes and texts (src/stage.rs). For the wheel it sends what is on it and when a
+  // spin starts; this page draws it the same way as the program (src/wheel.rs).
+  const RED = "#D60B52", PLUM = "#401134", TAU = Math.PI * 2;
+  const FONT = 'SG, "Ubuntu Light", Ubuntu, "Segoe UI", sans-serif';
+  const cv = document.getElementById("c"), g = cv.getContext("2d");
+  let st = null, spinStart = 0;
+
+  const cut = (s, n) => [...s].length <= n ? s : [...s].slice(0, n - 1).join("") + "…";
+  const font = (px) => { g.font = px + "px " + FONT; };
+
+  const sizes = new Map();
+  // Boxes and texts of a word game, as large as fits.
+  function drawGame(W, H) {
+    const k = Math.min(W / st.w, H / st.h);
+    g.translate((W - st.w * k) / 2, (H - st.h * k) / 2);
+    g.scale(k, k);
+    g.textAlign = "left"; g.textBaseline = "alphabetic";
+    for (const s of st.shapes) {
+      if (s[0] === "r") {
+        const [, x, y, w, h, r, fill, lw, line] = s;
+        g.beginPath(); g.roundRect(x, y, w, h, r);
+        g.fillStyle = fill; g.fill();
+        if (lw > 0) { g.lineWidth = lw; g.strokeStyle = line; g.stroke(); }
+      } else {
+        const [, x, y, w, size, color, text] = s;
+        // The size at which this font gives the width the program measured.
+        const id = size + text;
+        let px = sizes.get(id);
+        if (!px) {
+          font(size);
+          const m = g.measureText(text).width;
+          px = m > 0 && w > 0 ? size * Math.min(Math.max(w / m, 0.7), 1.3) : size;
+          if (sizes.size > 3000) sizes.clear();
+          sizes.set(id, px);
+        }
+        font(px);
+        // No background: a dark edge keeps light text readable over the camera.
+        if (st.edge && parseInt(color.slice(3, 5), 16) + parseInt(color.slice(1, 3), 16) > 220) {
+          g.strokeStyle = "#1A0615" + color.slice(7); g.lineWidth = Math.max(px * 0.16, 2); g.lineJoin = "round";
+          g.strokeText(text, x, y);
+        }
+        g.fillStyle = color; g.fillText(text, x, y);
+      }
+    }
+  }
+
+  function draw() {
+    const k = window.devicePixelRatio || 1;
+    const W = Math.round(innerWidth * k), H = Math.round(innerHeight * k);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    if (!st) return false;
+    if (st.scene === "game") { drawGame(W, H); return false; }
+    let angle = st.angle, moving = false;
+    if (st.spin) {
+      const t = Math.min((performance.now() - spinStart) / 1000 / st.spin.secs, 1);
+      angle = st.spin.from + (st.spin.to - st.spin.from) * (1 - Math.pow(1 - t, 4));
+      moving = t < 1;
+    }
+    const size = Math.min(W, H), r = size / 2 * 0.97, rIn = r * 0.955, n = st.items.length;
+    g.translate(W / 2, H / 2);
+    const disc = (rad, fill) => { g.beginPath(); g.arc(0, 0, rad, 0, TAU); g.fillStyle = fill; g.fill(); };
+    disc(r, "#fff");
+    g.textBaseline = "middle";
+    const slice = TAU / Math.max(n, 1);
+    if (n < 2) disc(rIn, n ? st.colors[0][0] : PLUM);
+    else {
+      for (let i = 0; i < n; i++) {
+        const a = angle + i * slice - Math.PI / 2;
+        g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, rIn, a, a + slice); g.closePath();
+        g.fillStyle = st.colors[i][0]; g.fill();
+      }
+      g.strokeStyle = "#fff"; g.lineWidth = Math.max(r * 0.008, 1);
+      for (let i = 0; i < n; i++) {
+        const a = angle + i * slice - Math.PI / 2;
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * rIn, Math.sin(a) * rIn); g.stroke();
+      }
+    }
+    g.textAlign = "right";
+    st.items.forEach((item, i) => {
+      const text = cut(item, 28), room = rIn * 0.7;
+      let px = Math.max(Math.min(r * 0.13, rIn * 0.55 * slice), 8);
+      font(px);
+      const w = g.measureText(text).width;
+      if (w > room) font(Math.max(px * room / w, 7));
+      g.fillStyle = st.colors[i][1];
+      g.save(); g.rotate(angle + (i + 0.5) * slice - Math.PI / 2); g.fillText(text, rIn * 0.95, 0); g.restore();
+    });
+    disc(r * 0.14, RED); disc(r * 0.118, "#fff");
+    const tip = r * 0.17;
+    g.beginPath(); g.moveTo(-tip / 2, -size / 2 + 2); g.lineTo(tip / 2, -size / 2 + 2); g.lineTo(0, -size / 2 + 2 + tip); g.closePath();
+    g.fillStyle = "#fff"; g.fill(); g.strokeStyle = PLUM; g.lineWidth = Math.max(r * 0.015, 1.5); g.stroke();
+    if (st.winner && !moving) {
+      const text = cut(st.winner, 40);
+      let px = r * 0.3; font(px);
+      let w = g.measureText(text).width;
+      if (w > r * 1.75) { px *= r * 1.75 / w; font(px); w = r * 1.75; }
+      const bw = w + r * 0.16, bh = px * 1.2 + r * 0.1;
+      g.beginPath(); g.roundRect(-bw / 2, -bh / 2, bw, bh, r * 0.06);
+      g.strokeStyle = RED; g.lineWidth = r * 0.05; g.stroke(); g.fillStyle = "#fff"; g.fill();
+      g.fillStyle = PLUM; g.textAlign = "center"; g.fillText(text, 0, px * 0.04);
+    }
+    return moving;
+  }
+
+  let running = false;
+  function run() { running = draw(); if (running) requestAnimationFrame(run); }
+  const go = () => { if (!running) run(); };
+  addEventListener("resize", go);
+
+  new FontFace("SG", "url(font" + location.search + ")").load().then((f) => { document.fonts.add(f); sizes.clear(); go(); }, () => {});
+
+  const es = new EventSource("events" + location.search);
+  let gone = 0;
+  es.onmessage = (e) => {
+    clearTimeout(gone); gone = 0;
+    st = JSON.parse(e.data);
+    if (st.spin) spinStart = performance.now() - st.spin.elapsed * 1000;
+    go();
+  };
+  // Program closed: take the picture away after a moment; it comes back by itself.
+  es.onerror = () => { if (!gone) gone = setTimeout(() => { st = null; go(); }, 4000); };
+</script>
+</body>
+</html>

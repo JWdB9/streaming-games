@@ -11,6 +11,16 @@ Word games for live streams, where viewers play by typing in your chat. It's a s
 
 Games run for 1 to 10 rounds, with a leaderboard showing points for this round and in total. Word lists cover English (all words, common words, CEFR A1/A2/B1 levels and a dirty list) and Spanish (common words and A1/A2/B1 levels by frequency).
 
+## Spin wheel
+Pick **Spin Wheel** in the game list in the top bar, type your prizes (one per line) and press *Show wheel*. The wheel is a see-through window of its own, on top of everything, so you can show only the wheel and minimize the program; right-click the wheel to open the program again.
+- Spin it with the big *SPIN* button under it (can be hidden), with **Ctrl+Alt+S** (works in every program), or by typing `!spin` in your own chat. Only the streamer's `!spin` counts.
+- **Ctrl+Alt+W** shows or hides it. Both shortcuts can be changed.
+- Three tabs keep three separate lists, each with its own name.
+- It can also hold the names of viewers who type `!join`, take each winner off, and use a green background.
+
+## OBS
+*Copy link* (in Controls, or below the wheel) gives a link for a Browser source, 800 × 600. It shows the game you picked, or the wheel, without buttons or settings, also while the program is minimized. Untick *Background* to make the word games see-through; the wheel always is. Tick *Also other PCs* to use the link from another computer in the same network. The page is read-only and needs the key in the link.
+
 ## Chat rooms
 Open **Controls** and fill in:
 - **Kick:** your channel name. The chatroom ID is found by itself.

@@ -85,7 +85,8 @@ fn run(url: String, tx: Sender<ChatEvent>, stop: Arc<AtomicBool>, ctx: eframe::e
     let mut backoff = 2;
     while !stop.load(Ordering::Relaxed) {
         match poll(&next) {
-            Ok((events, next_url)) => {
+            Ok((mut events, next_url)) => {
+                mark_host(&mut events, &name);
                 if !connected {
                     connected = true;
                     send(&tx, &ctx, ChatEvent::Connected(0));
@@ -159,6 +160,15 @@ fn next_url(v: &Value) -> Option<String> {
     HOSTS.iter().any(|h| n.starts_with(h)).then(|| n.to_string())
 }
 
+/// Marks the messages of the account whose token this is: the streamer.
+fn mark_host(events: &mut [ChatEvent], name: &str) {
+    for e in events {
+        if let ChatEvent::Chat { user, host, .. } = e {
+            *host = !name.is_empty() && user.eq_ignore_ascii_case(name);
+        }
+    }
+}
+
 /// Picks the chat messages out of one Events API answer.
 fn parse(v: &Value) -> (Vec<ChatEvent>, Option<String>) {
     let mut out = Vec::new();
@@ -177,7 +187,7 @@ fn parse(v: &Value) -> (Vec<ChatEvent>, Option<String>) {
             continue;
         }
         let color = msg["color"].as_str().filter(|c| c.starts_with('#') && c.len() == 7).map(str::to_string);
-        out.push(ChatEvent::Chat { user: user.to_string(), color, text: text.to_string() });
+        out.push(ChatEvent::Chat { user: user.to_string(), color, text: text.to_string(), host: false });
     }
     (out, next_url(v))
 }
@@ -211,10 +221,13 @@ mod tests {
             ],"nextUrl":"https://eventsapi.chaturbate.com/events/jwdb9/tok/?i=3&timeout=10"}"##,
         )
         .unwrap();
-        let (events, next) = parse(&v);
+        let (mut events, next) = parse(&v);
+        mark_host(&mut events, "Viewer3");
+        assert!(matches!(events[0], ChatEvent::Chat { host: false, .. }));
+        assert!(matches!(events[1], ChatEvent::Chat { host: true, .. }));
         assert_eq!(events.len(), 2);
         match &events[0] {
-            ChatEvent::Chat { user, color, text } => {
+            ChatEvent::Chat { user, color, text, .. } => {
                 assert_eq!((user.as_str(), color.as_deref(), text.as_str()), ("viewer1", Some("#494949"), "is it liners"));
             }
             _ => panic!(),

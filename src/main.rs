@@ -7,6 +7,9 @@ mod chaturbate;
 mod stripchat;
 mod modes;
 mod style;
+mod wheel;
+mod obs;
+mod stage;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -18,6 +21,18 @@ use serde::{Deserialize, Serialize};
 use game::{Dict, Rng};
 use modes::{GameKind, Guess, Mode, RoundCfg};
 use style::*;
+
+/// One tab of wheel items.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+struct WheelList {
+    name: String,
+    /// One item per line.
+    items: String,
+}
+
+/// Tabs with wheel items.
+const WHEEL_TABS: usize = 3;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -55,6 +70,35 @@ struct Settings {
     play_local: bool,
     /// Comma-separated chat names whose messages are dropped (bots).
     ignore_users: String,
+    /// The single item list of v1.1.27 and older; only read, to fill the first tab.
+    #[serde(skip_serializing)]
+    wheel_items: String,
+    wheel_lists: Vec<WheelList>,
+    /// Tab in use, from 0.
+    wheel_tab: usize,
+    /// Put chat names on the wheel (they type !join) instead of the items.
+    wheel_chat: bool,
+    wheel_shown: bool,
+    /// Green background for OBS (Chroma Key) instead of see-through.
+    wheel_green: bool,
+    /// Big SPIN button under the wheel.
+    wheel_button: bool,
+    /// Bright colours on the wheel instead of pink and plum.
+    wheel_colorful: bool,
+    /// Take the winner off the wheel after each spin.
+    wheel_remove: bool,
+    wheel_secs: u32,
+    wheel_size: f32,
+    wheel_pos: Option<[f32; 2]>,
+    /// Shortcuts that work in every program; empty = none.
+    wheel_spin_key: String,
+    wheel_show_key: String,
+    /// Key in the OBS link; made on first start.
+    wheel_web_key: String,
+    /// The OBS link also works on other PCs in the network.
+    wheel_web_lan: bool,
+    /// Plum background behind the word games in OBS; off = see-through.
+    obs_background: bool,
 }
 
 impl Default for Settings {
@@ -83,7 +127,38 @@ impl Default for Settings {
             show_chat: true,
             play_local: false,
             ignore_users: "StreamElements".into(),
+            wheel_items: "cookie\n2 cookies\n3 cookies".into(),
+            wheel_lists: Vec::new(),
+            wheel_tab: 0,
+            wheel_chat: false,
+            wheel_shown: false,
+            wheel_green: false,
+            wheel_button: true,
+            wheel_colorful: false,
+            wheel_remove: false,
+            wheel_secs: 6,
+            wheel_size: 420.0,
+            wheel_pos: None,
+            wheel_spin_key: "Ctrl+Alt+S".into(),
+            wheel_show_key: "Ctrl+Alt+W".into(),
+            wheel_web_key: String::new(),
+            wheel_web_lan: false,
+            obs_background: true,
         }
+    }
+}
+
+impl Settings {
+    /// Always three tabs; an older single list becomes the first one.
+    fn fix_wheel_lists(&mut self) {
+        if self.wheel_lists.is_empty() {
+            self.wheel_lists.push(WheelList { name: "Wheel 1".into(), items: std::mem::take(&mut self.wheel_items) });
+        }
+        while self.wheel_lists.len() < WHEEL_TABS {
+            self.wheel_lists.push(WheelList { name: format!("Wheel {}", self.wheel_lists.len() + 1), items: String::new() });
+        }
+        self.wheel_lists.truncate(WHEEL_TABS);
+        self.wheel_tab = self.wheel_tab.min(WHEEL_TABS - 1);
     }
 }
 
@@ -100,6 +175,8 @@ const WORD_SETS: [(&str, &str, &str); 10] = [
     ("Spanish - A1 + A2", "lists/words_es_a2.txt", "lists/base_words_es_a2.txt"),
     ("Spanish - A1 to B1", "lists/words_es_b1.txt", "lists/base_words_es_b1.txt"),
 ];
+/// Choice in the game dropdown that is no word game.
+const WHEEL: &str = "Spin Wheel";
 const CUSTOM: &str = "Custom";
 /// Old word set names (before the levels were named as the totals they are).
 const OLD_WORD_SETS: [(&str, &str); 4] = [
@@ -178,6 +255,8 @@ struct App {
     dict_msg: String,
     rng: Rng,
     round: Option<Box<dyn Mode>>,
+    /// Example round shown behind START, and the settings it was made for.
+    preview: Option<(String, Box<dyn Mode>)>,
     round_started: Instant,
     round_duration: Duration,
     /// Self-test guesses already sent this round.
@@ -207,6 +286,22 @@ struct App {
     test_guess: String,
     banner: Option<(String, Color32, Instant)>,
     selftest: bool,
+    wheel: wheel::Shared,
+    hotkeys: wheel::Hotkeys,
+    wheel_web: obs::Server,
+    obs_feed: std::sync::Arc<obs::Feed>,
+    /// Hidden egui that draws the word games for OBS.
+    stage_ctx: egui::Context,
+    /// "Copied" shows for a moment after Copy link.
+    link_copied: Option<Instant>,
+    /// Chat names that typed !join.
+    joined: Vec<String>,
+    /// Winners taken off the wheel ("Take the winner off"): per tab, and last for chat names.
+    won: [Vec<String>; WHEEL_TABS + 1],
+    /// Wheel place on the screen when the program started.
+    wheel_first_pos: Option<[f32; 2]>,
+    /// Size or place of the wheel changed at this time; saved when it stays put.
+    wheel_moved: Option<Instant>,
 }
 
 impl App {
@@ -217,9 +312,11 @@ impl App {
             .unwrap_or_default();
         let mut settings = settings;
         settings.chaturbate_url = chaturbate::clean_url(&settings.chaturbate_url);
-        let new_key = settings.stripchat_key.is_empty();
-        if new_key {
-            settings.stripchat_key = stripchat::new_key();
+        let new_key = settings.stripchat_key.is_empty() || settings.wheel_web_key.is_empty();
+        for key in [&mut settings.stripchat_key, &mut settings.wheel_web_key] {
+            if key.is_empty() {
+                *key = stripchat::new_key();
+            }
         }
         // A chosen word set always uses its own files (also moves old settings to lists/).
         if let Some((_, new)) = OLD_WORD_SETS.iter().find(|o| o.0 == settings.word_set) {
@@ -247,15 +344,42 @@ impl App {
         visuals.selection.bg_fill = RED;
         visuals.selection.stroke.color = Color32::WHITE;
         // Always dark, whatever the Windows theme is.
-        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
-        cc.egui_ctx.set_visuals_of(egui::Theme::Dark, visuals);
+        let stage_ctx = egui::Context::default();
+        for ctx in [&cc.egui_ctx, &stage_ctx] {
+            ctx.set_theme(egui::ThemePreference::Dark);
+            ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
+        }
+
+        settings.fix_wheel_lists();
+        settings.wheel_size = settings.wheel_size.clamp(wheel::MIN_SIZE, wheel::MAX_SIZE);
+        settings.wheel_secs = settings.wheel_secs.clamp(2, 30);
+        let mut the_wheel = wheel::Wheel::new(settings.wheel_size);
+        the_wheel.shown = settings.wheel_shown;
+        the_wheel.button = settings.wheel_button;
+        let hotkeys = wheel::Hotkeys::start(&settings.wheel_spin_key, &settings.wheel_show_key, cc.egui_ctx.clone());
+        let wheel_first_pos = settings.wheel_pos;
+
+        let the_wheel: wheel::Shared = std::sync::Arc::new(std::sync::Mutex::new(the_wheel));
+        let obs_feed = std::sync::Arc::new(obs::Feed::default());
+        let wheel_web = obs::start(the_wheel.clone(), obs_feed.clone(), settings.wheel_web_key.clone(), settings.wheel_web_lan);
 
         let mut app = App {
+            wheel: the_wheel,
+            hotkeys,
+            wheel_web,
+            obs_feed,
+            stage_ctx,
+            link_copied: None,
+            joined: Vec::new(),
+            won: Default::default(),
+            wheel_first_pos,
+            wheel_moved: None,
             settings,
             dict: None,
             dict_msg: String::new(),
             rng: Rng::new(),
             round: None,
+            preview: None,
             round_started: Instant::now(),
             round_duration: Duration::from_secs(120),
             selftest_sent: false,
@@ -284,7 +408,7 @@ impl App {
             selftest: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(),
         };
         app.load_dict();
-        if app.dict.is_some() {
+        if app.dict.is_some() && !app.wheel_mode() {
             app.phase = Phase::Waiting;
         }
         if app.settings.auto_connect && !app.settings.channel.trim().is_empty() {
@@ -376,6 +500,11 @@ impl App {
         self.kick_status = "Not connected".into();
     }
 
+    /// "Spin Wheel" is picked in the game dropdown: no rounds, words or levels.
+    fn wheel_mode(&self) -> bool {
+        self.settings.game == WHEEL
+    }
+
     /// Game mode dropdown; picking another game starts a new round of it.
     fn game_combo(&mut self, ui: &mut egui::Ui) {
         let before = self.settings.game.clone();
@@ -383,10 +512,17 @@ impl App {
             for k in GameKind::ALL {
                 ui.selectable_value(&mut self.settings.game, k.name().to_string(), k.name());
             }
+            ui.separator();
+            ui.selectable_value(&mut self.settings.game, WHEEL.to_string(), WHEEL);
         });
         if self.settings.game != before {
             self.save_settings();
-            self.new_round_or_game();
+            if self.wheel_mode() || before == WHEEL {
+                self.start_screen();
+                self.show_controls = false;
+            } else {
+                self.new_round_or_game();
+            }
         }
     }
 
@@ -415,7 +551,7 @@ impl App {
     /// A fresh round when you switch game or words: after the last round that means a whole
     /// new game, so the round counter starts again at 1.
     fn new_round_or_game(&mut self) {
-        if matches!(self.phase, Phase::Waiting) {
+        if self.wheel_mode() || matches!(self.phase, Phase::Waiting) {
             // Not started yet: keep showing the START button.
         } else if matches!(self.phase, Phase::GameOver { .. }) {
             self.start_screen();
@@ -431,8 +567,9 @@ impl App {
         self.scores.clear();
         self.round_scores.clear();
         self.round = None;
+        self.preview = None; // another example each time
         self.round_started = Instant::now();
-        self.phase = if self.dict.is_some() { Phase::Waiting } else { Phase::Idle };
+        self.phase = if self.dict.is_some() && !self.wheel_mode() { Phase::Waiting } else { Phase::Idle };
     }
 
     /// START pressed: round 1, level 1, empty leaderboard, timer running.
@@ -447,13 +584,9 @@ impl App {
         self.round_duration.saturating_sub(self.round_started.elapsed())
     }
 
-    fn start_round(&mut self) {
-        let Some(dict) = &self.dict else {
-            self.phase = Phase::Idle;
-            return;
-        };
+    fn round_cfg(&self) -> RoundCfg {
         let st = &self.settings;
-        let cfg = RoundCfg {
+        RoundCfg {
             level: self.level,
             min_len: st.min_len,
             start_len: st.start_len,
@@ -462,8 +595,38 @@ impl App {
             shuffle_secs: st.shuffle_secs,
             pass_percent: st.pass_percent,
             avoid: self.recent_words.iter().cloned().collect(),
+        }
+    }
+
+    /// Makes the example round for behind START: other words than the real round will have,
+    /// with a few already found, so it shows how the game works.
+    fn make_preview(&mut self) {
+        let st = &self.settings;
+        let key = format!("{}|{}|{}|{}|{}|{}", st.game, st.word_list, st.base_list, st.min_len, st.start_len, st.max_len);
+        if self.preview.as_ref().is_some_and(|p| p.0 == key) {
+            return;
+        }
+        self.preview = None;
+        let cfg = self.round_cfg();
+        let Some(dict) = &self.dict else { return };
+        let Some(mut m) = modes::new_round(GameKind::from_name(&self.settings.game), dict, &mut self.rng, &cfg) else { return };
+        for (w, user) in m.selftest_guesses().into_iter().zip(["viewer1", "viewer2", "viewer3"]) {
+            m.guess(&w, user, name_color(user), 1.0);
+        }
+        // The real round must not start with the word that was just on show.
+        if let Some(w) = m.main_word() {
+            self.recent_words.push_back(w);
+        }
+        self.preview = Some((key, m));
+    }
+
+    fn start_round(&mut self) {
+        let Some(dict) = &self.dict else {
+            self.phase = Phase::Idle;
+            return;
         };
-        match modes::new_round(GameKind::from_name(&st.game), dict, &mut self.rng, &cfg) {
+        let cfg = self.round_cfg();
+        match modes::new_round(GameKind::from_name(&self.settings.game), dict, &mut self.rng, &cfg) {
             Some(m) => {
                 if let Some(w) = m.main_word() {
                     self.recent_words.push_back(w);
@@ -494,7 +657,268 @@ impl App {
         self.phase = Phase::Results { until: Instant::now() + Duration::from_secs(self.settings.results_secs.max(3)), passed };
     }
 
-    fn handle_chat(&mut self, user: String, color: [u8; 3], text: String) {
+    // ---------- spin wheel ----------
+
+    fn wheel_visible(&mut self, ctx: &egui::Context, on: bool) {
+        wheel::lock(&self.wheel).shown = on;
+        // Sent as a command too: the main window may be minimized and not drawing.
+        ctx.send_viewport_cmd_to(wheel::viewport_id(), egui::ViewportCommand::Visible(on));
+        ctx.request_repaint_of(wheel::viewport_id());
+        self.settings.wheel_shown = on;
+        self.save_settings();
+    }
+
+    fn wheel_spin(&mut self, ctx: &egui::Context) {
+        self.wheel_items(true);
+        let started = wheel::lock(&self.wheel).start(&mut self.rng, self.settings.wheel_secs as f32);
+        let shown = wheel::lock(&self.wheel).shown;
+        // The main window shows the wheel itself, unless it is minimized or shows a word game.
+        let here = self.wheel_mode() && ctx.input(|i| i.viewport().minimized) != Some(true);
+        if started && !shown && !here {
+            self.wheel_visible(ctx, true);
+        }
+        ctx.request_repaint_of(wheel::viewport_id());
+    }
+
+    /// Which winners belong to what is on the wheel now.
+    fn wheel_slot(&self) -> usize {
+        if self.settings.wheel_chat { WHEEL_TABS } else { self.settings.wheel_tab }
+    }
+
+    /// Puts the current items on the wheel; not while it turns. `now`: also when it still
+    /// shows the winner.
+    fn wheel_items(&mut self, now: bool) {
+        let mut w = wheel::lock(&self.wheel);
+        if w.spinning() || (w.busy() && !now) {
+            return;
+        }
+        let all = if self.settings.wheel_chat { self.joined.clone() } else { wheel::parse_items(&self.settings.wheel_lists[self.settings.wheel_tab].items) };
+        let items = if self.settings.wheel_remove { wheel::without(&all, &self.won[self.wheel_slot()]) } else { all };
+        if w.items != items {
+            w.items = items;
+            w.clear_winner();
+        }
+    }
+
+    /// Shortcuts, clicks on the wheel, and its size and place.
+    fn wheel_tick(&mut self, ctx: &egui::Context) {
+        while let Ok(a) = self.hotkeys.rx.try_recv() {
+            match a {
+                wheel::Action::Spin => self.wheel_spin(ctx),
+                wheel::Action::Show => {
+                    let on = !wheel::lock(&self.wheel).shown;
+                    self.wheel_visible(ctx, on);
+                }
+            }
+        }
+        if std::mem::take(&mut wheel::lock(&self.wheel).open_asked) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        let (asked, finished, shown, size, pos) = {
+            let mut w = wheel::lock(&self.wheel);
+            w.green = self.settings.wheel_green;
+            w.button = self.settings.wheel_button;
+            w.colorful = self.settings.wheel_colorful;
+            w.update(Instant::now());
+            (std::mem::take(&mut w.spin_asked), w.finished.take(), w.shown, w.size, w.pos.map(|p| [p.x, p.y]))
+        };
+        if asked {
+            self.wheel_spin(ctx);
+        }
+        if let Some(name) = finished
+            && self.settings.wheel_remove
+        {
+            let slot = self.wheel_slot();
+            self.won[slot].push(name);
+        }
+        self.wheel_items(false);
+        if shown != self.settings.wheel_shown {
+            // Hidden with the wheel's own menu.
+            self.settings.wheel_shown = shown;
+            self.save_settings();
+        }
+        if size != self.settings.wheel_size || (pos.is_some() && pos != self.settings.wheel_pos) {
+            self.settings.wheel_size = size;
+            self.settings.wheel_pos = pos.or(self.settings.wheel_pos);
+            self.wheel_moved = Some(Instant::now());
+        }
+        if self.wheel_moved.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) {
+            self.wheel_moved = None;
+            self.save_settings();
+        }
+    }
+
+    /// Link for OBS; in the wheel settings and in Controls. True when a setting changed.
+    fn obs_row(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label("OBS:");
+            let copied = self.link_copied.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+            if ui
+                .button(if copied { "Copied!" } else { "Copy link" })
+                .on_hover_text("In OBS: add a Browser source, paste this link, width 800 and height 600. It shows the game or the wheel, whichever you picked.")
+                .clicked()
+            {
+                ui.ctx().copy_text(obs::link(&self.settings.wheel_web_key, self.settings.wheel_web_lan));
+                self.link_copied = Some(Instant::now());
+            }
+            let mut restart = ui
+                .checkbox(&mut self.settings.wheel_web_lan, "Also other PCs")
+                .on_hover_text("The link also works on other computers in your own network. Windows may ask to allow it: choose private networks. Copy the link again after ticking this.")
+                .changed();
+            if ui.button("New link").on_hover_text("The old link stops working").clicked() {
+                self.settings.wheel_web_key = stripchat::new_key();
+                restart = true;
+            }
+            if restart {
+                changed = true;
+                self.link_copied = None;
+                self.wheel_web = obs::start(self.wheel.clone(), self.obs_feed.clone(), self.settings.wheel_web_key.clone(), self.settings.wheel_web_lan);
+            }
+            if !self.wheel_mode() {
+                changed |= ui.checkbox(&mut self.settings.obs_background, "Background").on_hover_text("Plum background behind the word game in OBS; off = see-through").changed();
+            }
+            let problem = self.wheel_web.problem.lock().map(|p| p.clone()).unwrap_or_default();
+            ui.label(RichText::new(problem).color(PINK));
+        });
+        changed
+    }
+
+    fn wheel_panel(&mut self, ui: &mut egui::Ui) {
+        if !self.wheel_mode() || self.show_controls {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        egui::Panel::bottom("wheel_panel").frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
+            let mut changed = false;
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("WHEEL ITEMS").strong().color(PINK));
+                    if self.settings.wheel_chat {
+                        ui.set_width(260.0);
+                        ui.label(format!("{} joined with !join", self.joined.len()));
+                        egui::ScrollArea::vertical().id_salt("joined").max_height(100.0).show(ui, |ui| {
+                            ui.label(RichText::new(self.joined.join(", ")).color(MUTED));
+                        });
+                        if ui.button("Clear names").clicked() {
+                            self.joined.clear();
+                            let slot = self.wheel_slot();
+                            self.won[slot].clear();
+                        }
+                    } else {
+                        let tab = self.settings.wheel_tab;
+                        // Not while it spins: the winner has to come from the list it started with.
+                        let spinning = wheel::lock(&self.wheel).spinning();
+                        ui.horizontal(|ui| {
+                            ui.add_enabled_ui(!spinning, |ui| {
+                                for (i, l) in self.settings.wheel_lists.iter().enumerate() {
+                                    let name = if l.name.trim().is_empty() { format!("Wheel {}", i + 1) } else { truncate(l.name.trim(), 12) };
+                                    ui.selectable_value(&mut self.settings.wheel_tab, i, name);
+                                }
+                            });
+                        });
+                        if self.settings.wheel_tab != tab {
+                            self.wheel_items(true);
+                            changed = true;
+                        }
+                        let list = &mut self.settings.wheel_lists[self.settings.wheel_tab];
+                        ui.horizontal(|ui| {
+                            ui.label("Tab name:");
+                            changed |= ui.add(egui::TextEdit::singleline(&mut list.name).desired_width(180.0).char_limit(24)).paste_menu().changed();
+                        });
+                        egui::ScrollArea::vertical().id_salt(("wheel_items", self.settings.wheel_tab)).max_height(100.0).show(ui, |ui| {
+                            changed |= ui
+                                .add(egui::TextEdit::multiline(&mut list.items).id_salt(("items", self.settings.wheel_tab)).desired_width(260.0).desired_rows(5).hint_text("one item per line"))
+                                .paste_menu()
+                                .on_hover_text("One item per line. Type a line twice to double its chance.")
+                                .changed();
+                        });
+                    }
+                });
+                ui.separator();
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("SPIN WHEEL").strong().color(PINK));
+                    ui.horizontal(|ui| {
+                        let (shown, spinning, status) = {
+                            let w = wheel::lock(&self.wheel);
+                            (w.shown, w.spinning(), w.status())
+                        };
+                        if ui.add_enabled(!spinning, egui::Button::new("Spin")).clicked() {
+                            self.wheel_spin(&ctx);
+                        }
+                        if ui.button(if shown { "Hide wheel" } else { "Show wheel" }).clicked() {
+                            self.wheel_visible(&ctx, !shown);
+                        }
+                        if ui.button("Only the wheel").on_hover_text("Show the wheel and minimize this window. To come back: right-click the wheel, Open program").clicked() {
+                            self.wheel_visible(&ctx, true);
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        if ui.button("Reset place").on_hover_text("Bring the wheel back to the top left of the main screen").clicked() {
+                            self.wheel_visible(&ctx, true);
+                            ctx.send_viewport_cmd_to(wheel::viewport_id(), egui::ViewportCommand::OuterPosition(Pos2::new(60.0, 60.0)));
+                        }
+                        ui.label(RichText::new(truncate(&status, 40)).color(MUTED));
+                    });
+                    ui.horizontal(|ui| {
+                        let before = self.settings.wheel_chat;
+                        ui.radio_value(&mut self.settings.wheel_chat, false, "My items");
+                        ui.radio_value(&mut self.settings.wheel_chat, true, "Chat names (!join)");
+                        if self.settings.wheel_chat != before {
+                            let slot = self.wheel_slot();
+                            self.won[slot].clear();
+                            changed = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        changed |= ui.add(egui::DragValue::new(&mut self.settings.wheel_secs).range(2..=30).prefix("spin ").suffix(" s")).changed();
+                        changed |= ui.checkbox(&mut self.settings.wheel_colorful, "Colourful").on_hover_text("Bright colours instead of pink and plum, also in OBS").changed();
+                        changed |= ui.checkbox(&mut self.settings.wheel_button, "SPIN button").on_hover_text("Big SPIN button under the wheel, for who forgets the shortcut").changed();
+                        changed |= ui.checkbox(&mut self.settings.wheel_green, "Green background").on_hover_text("For OBS: remove the green with a Chroma Key filter").changed();
+                        if ui.checkbox(&mut self.settings.wheel_remove, "Take the winner off").on_hover_text("Each winner leaves the wheel; your list stays as it is").changed() {
+                            let slot = self.wheel_slot();
+                            self.won[slot].clear();
+                            changed = true;
+                        }
+                        if !self.won[self.wheel_slot()].is_empty() && ui.button("Put winners back").clicked() {
+                            let slot = self.wheel_slot();
+                            self.won[slot].clear();
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        let mut keys = false;
+                        for (label, key) in [("Spin:", &mut self.settings.wheel_spin_key), ("Show / hide:", &mut self.settings.wheel_show_key)] {
+                            ui.label(label);
+                            let r = ui.add(egui::TextEdit::singleline(key).desired_width(110.0).hint_text("no shortcut")).on_hover_text("Works in every program. Example: Ctrl+Alt+S. Press Enter to use it.");
+                            changed |= r.changed();
+                            keys |= r.lost_focus();
+                        }
+                        if keys {
+                            self.hotkeys = wheel::Hotkeys::start(&self.settings.wheel_spin_key, &self.settings.wheel_show_key, ctx.clone());
+                        }
+                    });
+                    changed |= self.obs_row(ui);
+                    let problem = self.hotkeys.problem.lock().map(|p| p.clone()).unwrap_or_default();
+                    if problem.is_empty() {
+                        ui.label(RichText::new("In chat, only you can spin it: type !spin").color(MUTED));
+                    } else {
+                        ui.label(RichText::new(problem).color(PINK));
+                    }
+                });
+            });
+            if changed {
+                self.save_settings();
+            }
+        });
+    }
+
+    /// `host`: the message is from the streamer.
+    fn handle_chat(&mut self, ctx: &egui::Context, user: String, color: [u8; 3], text: String, host: bool) {
+        match text.trim().to_lowercase().as_str() {
+            "!spin" if host => self.wheel_spin(ctx),
+            "!join" if self.settings.wheel_chat && self.joined.len() < wheel::MAX_ITEMS && !self.joined.contains(&user) => self.joined.push(user.clone()),
+            _ => {}
+        }
         let mut kind = FeedKind::Chat;
         if matches!(self.phase, Phase::Playing) {
             let time_left = self.round_remaining().as_secs_f32() / self.round_duration.as_secs_f32().max(1.0);
@@ -600,12 +1024,12 @@ impl App {
                         self.save_settings();
                     }
                 }
-                kick::KickEvent::Chat { user, color, text } => {
+                kick::KickEvent::Chat { user, color, text, host } => {
                     if is_ignored(&self.settings.ignore_users, &user) {
                         continue;
                     }
                     let c = color.as_deref().and_then(parse_hex).unwrap_or_else(|| name_color(&user));
-                    self.handle_chat(user, c, text);
+                    self.handle_chat(ctx, user, c, text, host);
                 }
             }
         }
@@ -619,12 +1043,14 @@ impl App {
                     for (i, g) in guesses.into_iter().enumerate() {
                         let user = ["alice", "bob_the_builder", "chatfan99"][i % 3].to_string();
                         let c = name_color(&user);
-                        self.handle_chat(user, c, format!("is it {g}?"));
+                        self.handle_chat(ctx, user, c, format!("is it {g}?"), false);
                     }
-                    self.handle_chat("alice".into(), name_color("alice"), "[emote:37226:KEKW] nice".into());
+                    self.handle_chat(ctx, "alice".into(), name_color("alice"), "[emote:37226:KEKW] nice".into(), false);
                 }
             }
         }
+
+        self.wheel_tick(ctx);
 
         // Round timing.
         match self.phase {
@@ -663,6 +1089,7 @@ impl App {
             }
             Phase::Idle => {}
         }
+        self.obs_tick();
         ctx.request_repaint_after(Duration::from_millis(200));
     }
 
@@ -672,14 +1099,22 @@ impl App {
         egui::Panel::top("top").frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let rounds = self.settings.rounds_per_game.max(1);
-                let round_label = if matches!(self.phase, Phase::GameOver { .. }) {
+                let wheel = self.wheel_mode();
+                let round_label = if wheel {
+                    "SPIN WHEEL".to_string()
+                } else if matches!(self.phase, Phase::GameOver { .. }) {
                     "GAME OVER".to_string()
                 } else {
                     format!("ROUND {} / {rounds}", self.round_no.min(rounds))
                 };
                 ui.label(RichText::new(round_label).size(24.0).strong().color(Color32::WHITE));
                 ui.add_space(12.0);
-                ui.label(RichText::new(format!("LEVEL {}", self.level)).size(24.0).strong().color(PINK));
+                if wheel {
+                    let status = wheel::lock(&self.wheel).status();
+                    ui.label(RichText::new(truncate(&status, 40)).size(20.0).color(PINK));
+                } else {
+                    ui.label(RichText::new(format!("LEVEL {}", self.level)).size(24.0).strong().color(PINK));
+                }
                 ui.add_space(14.0);
                 if let (Phase::Playing | Phase::Results { .. }, Some(r)) = (&self.phase, &self.round) {
                     let p = r.progress();
@@ -739,19 +1174,23 @@ impl App {
                     if ui.button(label).clicked() {
                         self.show_controls = !self.show_controls;
                     }
+                    let words = !self.wheel_mode(); // the wheel has no rounds or words
                     ui.checkbox(&mut self.settings.show_chat, "Chat").on_hover_text("Show the chat list on the right");
                     if self.settings.show_chat != chat_before {
                         self.save_settings();
                     }
-                    if ui.button("New game").on_hover_text("Start over: round 1, level 1, clear the leaderboard").clicked() {
+                    if ui.add_enabled(words, egui::Button::new("New game")).on_hover_text("Start over: round 1, level 1, clear the leaderboard").clicked() {
                         self.start_screen();
                     }
                     let playing = matches!(self.phase, Phase::Playing);
                     if ui.add_enabled(playing, egui::Button::new("End round")).on_hover_text("Stop this round and show the results").clicked() {
                         self.end_round();
                     }
-                    self.word_set_combo(ui, "word_set_top", 160.0);
+                    ui.add_enabled_ui(words, |ui| self.word_set_combo(ui, "word_set_top", 160.0));
                     self.game_combo(ui);
+                    if !words {
+                        ui.disable();
+                    }
                     let before = self.settings.rounds_per_game;
                     egui::ComboBox::from_id_salt("rounds_top")
                         .selected_text(if self.settings.rounds_per_game == 1 { "1 round".to_string() } else { format!("{} rounds", self.settings.rounds_per_game) })
@@ -773,6 +1212,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut changed = false;
+                    if self.wheel_mode() {
+                        ui.disable();
+                    }
                     changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
                     changed |= ui.add(egui::DragValue::new(&mut self.settings.start_len).range(3..=10).prefix("start letters ")).changed();
                     changed |= ui.add(egui::DragValue::new(&mut self.settings.min_len).range(3..=6).prefix("min word ")).changed();
@@ -911,6 +1353,9 @@ impl App {
                 // Right: game settings and buttons.
                 ui.vertical(|ui| {
                     ui.label(RichText::new("GAME").strong().color(PINK));
+                    if self.wheel_mode() {
+                        ui.disable();
+                    }
                     ui.horizontal_wrapped(|ui| {
                         ui.label("Words:");
                         self.word_set_combo(ui, "word_set_controls", 190.0);
@@ -965,6 +1410,7 @@ impl App {
                             self.start_screen();
                         }
                     });
+                    changed |= self.obs_row(ui);
                 });
             });
             if changed {
@@ -975,7 +1421,7 @@ impl App {
 
     /// Guess box + Enter button at the bottom of the play area, so the host can play too.
     fn guess_bar(&mut self, ui: &mut egui::Ui) {
-        if !self.settings.play_local {
+        if !self.settings.play_local || self.wheel_mode() {
             return;
         }
         egui::Panel::bottom("guess").show_separator_line(false).frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: 6, bottom: 18 })).show(ui, |ui| {
@@ -996,7 +1442,8 @@ impl App {
                 if enter_key || clicked {
                     let t = std::mem::take(&mut self.test_guess);
                     if !t.trim().is_empty() {
-                        self.handle_chat("host".into(), [200, 200, 255], t);
+                        let ctx = ui.ctx().clone();
+                        self.handle_chat(&ctx, "host".into(), [200, 200, 255], t, true);
                     }
                     resp.request_focus();
                 }
@@ -1006,6 +1453,9 @@ impl App {
 
     /// One-line leaderboard under the top bar: the best players with total and this round.
     fn leaderboard_strip(&mut self, ui: &mut egui::Ui) {
+        if self.wheel_mode() {
+            return;
+        }
         egui::Panel::top("leaderboard").show_separator_line(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 8 })).show(ui, |ui| {
             let mut top: Vec<(&String, &Score)> = self.scores.iter().collect();
             top.sort_by(|a, b| b.1.points.cmp(&a.1.points).then(a.0.cmp(b.0)));
@@ -1096,25 +1546,29 @@ impl App {
 
     fn board(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(16)).show(ui, |ui| {
+            if self.wheel_mode() {
+                wheel::board(ui, &self.wheel);
+                return;
+            }
             if let Phase::GameOver { until } = self.phase {
                 self.game_over_screen(ui, until);
                 return;
             }
             if matches!(self.phase, Phase::Waiting) {
                 let area = ui.available_rect_before_wrap();
+                self.make_preview();
+                self.paint_preview(ui.painter(), area);
                 let size = Vec2::new(320.0, 120.0);
                 let rect = Rect::from_center_size(area.center() - Vec2::new(0.0, 30.0), size);
                 let start = egui::Button::new(RichText::new("START").size(56.0).strong().color(Color32::WHITE)).fill(RED).corner_radius(18.0);
                 if ui.put(rect, start).clicked() {
                     self.reset_game();
                 }
-                ui.painter().text(
-                    Pos2::new(area.center().x, rect.bottom() + 30.0),
-                    Align2::CENTER_CENTER,
-                    format!("{} · {}", self.settings.game, self.settings.word_set),
-                    FontId::proportional(18.0),
-                    MUTED,
-                );
+                // On a dark plate, so it stays readable over the example.
+                let g = ui.painter().layout_no_wrap(format!("{} · {}", self.settings.game, self.settings.word_set), FontId::proportional(18.0), Color32::WHITE);
+                let plate = Rect::from_center_size(Pos2::new(area.center().x, rect.bottom() + 30.0), g.size() + Vec2::new(28.0, 14.0));
+                ui.painter().rect_filled(plate, 10.0, PANEL);
+                ui.painter().galley(plate.center() - g.size() / 2.0, g, Color32::WHITE);
                 return;
             }
             let Some(r) = &self.round else {
@@ -1126,40 +1580,140 @@ impl App {
                 });
                 return;
             };
-            let painter = ui.painter().clone();
-            let area = ui.available_rect_before_wrap();
-            let results = matches!(self.phase, Phase::Results { .. });
-
-            // Big tile row (the mode decides what it shows).
-            let mut msg_y = r.draw_top(&painter, area, results) + 18.0;
-
-            // Banner / results line.
-            let banner_text = match &self.phase {
-                Phase::Results { passed, .. } => Some((r.result_banner(*passed, self.level), if *passed { ACCENT } else { Color32::WHITE })),
-                _ => self.banner.as_ref().filter(|b| b.2.elapsed() < Duration::from_secs(5)).map(|b| (b.0.clone(), b.1)),
-            };
-            if let Some((t, c)) = banner_text {
-                painter.text(Pos2::new(area.center().x, msg_y + 12.0), Align2::CENTER_CENTER, t, FontId::proportional(24.0), c);
-            }
-            if let Phase::Results { .. } = self.phase {
-                let mut best: Vec<(&String, &Score)> = self.round_scores.iter().collect();
-                best.sort_by(|a, b| b.1.points.cmp(&a.1.points));
-                if let Some((name, s)) = best.first() {
-                    painter.text(
-                        Pos2::new(area.center().x, msg_y + 40.0),
-                        Align2::CENTER_CENTER,
-                        format!("Round MVP: {name} ({} pts)", s.points),
-                        FontId::proportional(18.0),
-                        rgb(s.color),
-                    );
-                }
-                msg_y += 30.0;
-            }
-
-            // The rest of the play area.
-            let space = Rect::from_min_max(Pos2::new(area.left(), msg_y + 40.0), area.max);
-            r.draw_body(&painter, space, results);
+            self.paint_round(r.as_ref(), ui.painter(), ui.available_rect_before_wrap());
         });
+    }
+
+    /// The round itself, in the window and for OBS.
+    fn paint_round(&self, r: &dyn Mode, painter: &egui::Painter, area: Rect) {
+        let results = matches!(self.phase, Phase::Results { .. });
+
+        // Big tile row (the mode decides what it shows).
+        let mut msg_y = r.draw_top(painter, area, results) + 18.0;
+
+        // Banner / results line.
+        let banner_text = match &self.phase {
+            Phase::Results { passed, .. } => Some((r.result_banner(*passed, self.level), if *passed { ACCENT } else { Color32::WHITE })),
+            _ => self.banner.as_ref().filter(|b| b.2.elapsed() < Duration::from_secs(5)).map(|b| (b.0.clone(), b.1)),
+        };
+        if let Some((t, c)) = banner_text {
+            painter.text(Pos2::new(area.center().x, msg_y + 12.0), Align2::CENTER_CENTER, t, FontId::proportional(24.0), c);
+        }
+        if let Phase::Results { .. } = self.phase {
+            let mut best: Vec<(&String, &Score)> = self.round_scores.iter().collect();
+            best.sort_by(|a, b| b.1.points.cmp(&a.1.points));
+            if let Some((name, s)) = best.first() {
+                painter.text(
+                    Pos2::new(area.center().x, msg_y + 40.0),
+                    Align2::CENTER_CENTER,
+                    format!("Round MVP: {name} ({} pts)", s.points),
+                    FontId::proportional(18.0),
+                    rgb(s.color),
+                );
+            }
+            msg_y += 30.0;
+        }
+
+        // The rest of the play area.
+        let space = Rect::from_min_max(Pos2::new(area.left(), msg_y + 40.0), area.max);
+        r.draw_body(painter, space, results);
+    }
+
+    /// The faint example round of before START.
+    fn paint_preview(&self, painter: &egui::Painter, area: Rect) {
+        if let Some((_, m)) = &self.preview {
+            let mut p = painter.clone();
+            p.set_opacity(0.25);
+            let y = m.draw_top(&p, area, false) + 58.0;
+            m.draw_body(&p, Rect::from_min_max(Pos2::new(area.left(), y), area.max), false);
+        }
+    }
+
+    /// Keeps the OBS page up to date with the word game; only while a page is open.
+    fn obs_tick(&mut self) {
+        if self.wheel_mode() {
+            self.obs_feed.set_game(None);
+        } else if self.obs_feed.watched() {
+            if matches!(self.phase, Phase::Waiting) {
+                self.make_preview();
+            }
+            let ctx = self.stage_ctx.clone();
+            let picture = stage::picture(&ctx, !self.settings.obs_background, |ui| self.paint_stage(ui));
+            self.obs_feed.set_game(Some(picture));
+        } else if !self.obs_feed.has_game() {
+            self.obs_feed.set_game(Some(stage::empty()));
+        }
+    }
+
+    /// The word game as OBS shows it: no buttons or settings, only what viewers need.
+    fn paint_stage(&self, ui: &mut egui::Ui) {
+        let p = ui.painter().clone();
+        let full = Rect::from_min_size(Pos2::ZERO, stage::SIZE);
+        if self.settings.obs_background {
+            p.rect_filled(full, 24.0, BG);
+        }
+        let area = full.shrink(20.0);
+        // Text after text on one line; returns where the next one starts.
+        let line = |x: f32, y: f32, t: String, size: f32, c: Color32| p.text(Pos2::new(x, y), Align2::LEFT_CENTER, t, FontId::proportional(size), c).right();
+        if let Phase::GameOver { until } = self.phase {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| self.game_over_screen(ui, until));
+            return;
+        }
+        let y = area.top() + 16.0;
+        let rounds = self.settings.rounds_per_game.max(1);
+        let x = line(area.left(), y, format!("ROUND {} / {rounds}", self.round_no.min(rounds)), 26.0, Color32::WHITE);
+        line(x + 16.0, y, format!("LEVEL {}", self.level), 26.0, PINK);
+        // From the right: time, goal, words found.
+        let mut right = area.right();
+        let line_left = |x: f32, t: String, size: f32, c: Color32| p.text(Pos2::new(x, y), Align2::RIGHT_CENTER, t, FontId::proportional(size), c).left();
+        if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
+            let left = self.round_remaining();
+            let secs = left.as_secs();
+            let c = if secs <= 10 { PINK } else { Color32::WHITE };
+            right = line_left(right, format!("{}:{:02}", secs / 60, secs % 60), 34.0, c) - 20.0;
+            let frac = left.as_secs_f32() / self.round_duration.as_secs_f32().max(1.0);
+            let mut bar = Rect::from_min_size(Pos2::new(area.left(), y + 26.0), Vec2::new(area.width(), 6.0));
+            p.rect_filled(bar, 3.0, SLOT);
+            bar.set_width(area.width() * frac);
+            p.rect_filled(bar, 3.0, if frac < 0.15 { RED } else { PINK });
+        }
+        if let (Phase::Playing | Phase::Results { .. }, Some(r)) = (&self.phase, &self.round) {
+            let g = r.progress();
+            if let Some(goal) = g.goal {
+                right = line_left(right, goal, 16.0, MUTED) - 8.0;
+            }
+            line_left(right, g.text, 22.0, if g.met { ACCENT } else { Color32::WHITE });
+        }
+        // Leaderboard along the bottom.
+        let y = area.bottom() - 10.0;
+        let mut top: Vec<(&String, &Score)> = self.scores.iter().collect();
+        top.sort_by(|a, b| b.1.points.cmp(&a.1.points).then(a.0.cmp(b.0)));
+        if top.is_empty() {
+            line(area.left(), y, "Type words in chat to score!".into(), 22.0, MUTED);
+        }
+        let mut x = area.left();
+        for (i, (name, s)) in top.iter().enumerate().take(5) {
+            // Only whole entries: stop when the next one doesn't fit.
+            let text = format!("{}.{}{}", i + 1, truncate(name, 14), s.points);
+            if x + 16.0 + p.layout_no_wrap(text, FontId::proportional(22.0), MUTED).size().x > area.right() {
+                break;
+            }
+            x = line(x, y, format!("{}.", i + 1), 20.0, MUTED);
+            x = line(x + 8.0, y, truncate(name, 14), 22.0, rgb(s.color));
+            x = line(x + 8.0, y, s.points.to_string(), 22.0, Color32::WHITE) + 24.0;
+        }
+        let board = Rect::from_min_max(Pos2::new(area.left(), area.top() + 62.0), Pos2::new(area.right(), y - 26.0));
+        match (&self.phase, &self.round) {
+            (Phase::Waiting, _) => {
+                self.paint_preview(&p, board);
+                let plate = Rect::from_center_size(board.center(), Vec2::new(420.0, 130.0));
+                p.rect_filled(plate, 18.0, RED);
+                p.text(plate.center() - Vec2::new(0.0, 18.0), Align2::CENTER_CENTER, &self.settings.game, FontId::proportional(48.0), Color32::WHITE);
+                p.text(plate.center() + Vec2::new(0.0, 34.0), Align2::CENTER_CENTER, "Starting soon", FontId::proportional(22.0), Color32::WHITE);
+            }
+            (_, Some(r)) => self.paint_round(r.as_ref(), &p, board),
+            _ => {}
+        }
     }
 }
 
@@ -1172,6 +1726,21 @@ fn is_ignored(list: &str, user: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wheel_tabs() {
+        // Settings of an older version: its list becomes the first tab.
+        let mut s: super::Settings = serde_json::from_str(r#"{"wheel_items":"kaas\nbrood"}"#).unwrap();
+        s.fix_wheel_lists();
+        assert_eq!((s.wheel_lists.len(), s.wheel_lists[0].items.as_str(), s.wheel_lists[2].name.as_str()), (3, "kaas\nbrood", "Wheel 3"));
+        // Saved and loaded again: same lists, also an emptied first tab.
+        s.wheel_lists[0].items.clear();
+        s.wheel_lists[1].items = "a\nb".into();
+        s.wheel_tab = 1;
+        let mut s: super::Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        s.fix_wheel_lists();
+        assert_eq!((s.wheel_lists[0].items.as_str(), s.wheel_lists[1].items.as_str(), s.wheel_tab), ("", "a\nb", 1));
+    }
+
     #[test]
     fn ignore_list() {
         let l = "StreamElements, Botrix";
@@ -1234,12 +1803,23 @@ fn name_color(name: &str) -> [u8; 3] {
 }
 
 impl eframe::App for App {
+    /// Runs before every `ui`, and also while the window is minimized and not drawn.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick(ctx);
+    }
+
+    /// The wheel window is see-through; the main window covers itself with its panels.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.tick(&ctx);
+        wheel::show_window(&ctx, &self.wheel, self.wheel_first_pos);
         self.top_bar(ui);
         self.leaderboard_strip(ui);
         self.controls(ui);
+        self.wheel_panel(ui);
         self.side_panel(ui);
         self.guess_bar(ui);
         self.board(ui);
@@ -1292,6 +1872,8 @@ fn main() -> eframe::Result {
             .with_title("Streaming Games")
             .with_inner_size([1280.0, 760.0])
             .with_min_inner_size([800.0, 500.0])
+            // Needed for the see-through wheel window; this window itself is fully covered.
+            .with_transparent(true)
             .with_icon(egui::IconData { rgba: include_bytes!("../assets/icon.rgba").to_vec(), width: 256, height: 256 }),
         ..Default::default()
     };

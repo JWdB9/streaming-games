@@ -173,10 +173,13 @@ impl Mode for WordSearch {
         let longest = self.words.iter().map(|p| p.word.len()).max().unwrap_or(4) as f32;
         // Word slots on the right, the grid in the rest.
         // When the area is narrow (chat shown), the word list gets smaller so the grid keeps its size.
+        // Narrower still (OBS): the finder's name goes under the word instead of beside it.
+        let under = area.width() < 800.0;
+        let (row, names_w) = if under { (1.8, 0.0) } else { (1.5, 110.0) };
         let slot_box = 24.0f32
-            .min((area.height() - 10.0) / (self.words.len() as f32 * 1.5))
-            .min(((area.width() * 0.32 - 110.0) / longest - 2.0).max(14.0));
-        let slots_w = longest * (slot_box + 2.0) + 110.0;
+            .min((area.height() - 10.0) / (self.words.len() as f32 * row))
+            .min(((area.width() * if under { 0.36 } else { 0.32 } - names_w) / longest - 2.0).max(14.0));
+        let slots_w = longest * (slot_box + 2.0) + names_w;
         let grid_w = (area.width() - slots_w - 30.0).max(200.0);
         let cell = (area.height() / n).min(grid_w / n).min(48.0).floor();
         let gx = area.left() + (grid_w - cell * n) / 2.0;
@@ -213,7 +216,7 @@ impl Mode for WordSearch {
         // Slots: one row per hidden word.
         let sx = gx + cell * n + 30.0;
         for (r, p) in self.words.iter().enumerate() {
-            let y = gy + r as f32 * slot_box * 1.5;
+            let y = gy + r as f32 * slot_box * row;
             for (i, ch) in p.word.chars().enumerate() {
                 let rect = Rect::from_min_size(Pos2::new(sx + i as f32 * (slot_box + 2.0), y), Vec2::splat(slot_box));
                 let (fill, text) = match (&p.found, results) {
@@ -225,9 +228,14 @@ impl Mode for WordSearch {
                 small_box(painter, rect, text, fill);
             }
             if let Some((user, color)) = &p.found {
+                let (at, align) = if under {
+                    (Pos2::new(sx, y + slot_box), Align2::LEFT_TOP)
+                } else {
+                    (Pos2::new(sx + longest * (slot_box + 2.0) + 8.0, y + slot_box / 2.0), Align2::LEFT_CENTER)
+                };
                 painter.text(
-                    Pos2::new(sx + longest * (slot_box + 2.0) + 8.0, y + slot_box / 2.0),
-                    Align2::LEFT_CENTER,
+                    at,
+                    align,
                     truncate(user, 14),
                     FontId::proportional((slot_box * 0.6).max(11.0)),
                     rgb(*color),

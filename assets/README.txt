@@ -29,7 +29,13 @@ Start
   3. Pick the game, the word list and the number of rounds, then press START.
 
 Tips
-  - Type in the GUESS box at the bottom to play yourself, also without a stream.
+  - Tick Play locally in Controls to play yourself, also without a stream.
+  - Spin wheel: pick it in the game list, type your prizes, one per line, and Show wheel.
+    Click SPIN under the wheel, or press Ctrl+Alt+S in any program; Ctrl+Alt+W shows or hides it, and !spin in
+    chat works for the streamer only. Right-click the wheel to open the program again.
+  - OBS: Copy link (in Controls, or below the wheel), then paste it in a Browser source of
+    800 x 600. It shows the game or the wheel, whichever you picked (Also other PCs: for
+    OBS on another computer in your network).
   - Untick Chat to hide the chat column and give the game more room.
   - Click ? (top right) for help: how to set up each chat room.
   - Settings are saved in settings.json next to the program.

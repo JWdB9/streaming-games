@@ -116,6 +116,8 @@ fn serve(stream: TcpStream, key: &str, tx: &Sender<KickEvent>, stop: &AtomicBool
     // The page says hello every 20 seconds while a room is open; `reading` = that is your room.
     let mut last_hello: Option<Instant> = None;
     let mut shown = String::new();
+    // Your own room's name, once the page has said it is yours.
+    let mut own_room = String::new();
     loop {
         if stop.load(Ordering::Relaxed) {
             let _ = ws.close(None);
@@ -136,6 +138,7 @@ fn serve(stream: TcpStream, key: &str, tx: &Sender<KickEvent>, stop: &AtomicBool
                 let v: Value = serde_json::from_str(t.as_str()).unwrap_or(Value::Null);
                 match parse(&v) {
                     Some(Incoming::Hello { room, me, own }) => {
+                        own_room = if own { room.clone() } else { String::new() };
                         let status = if own {
                             format!("Reading Stripchat chat of {room}")
                         } else {
@@ -150,7 +153,12 @@ fn serve(stream: TcpStream, key: &str, tx: &Sender<KickEvent>, stop: &AtomicBool
                         }
                         last_hello = Some(Instant::now());
                     }
-                    Some(Incoming::Chat(ev)) => send(tx, ctx, ev),
+                    Some(Incoming::Chat(mut ev)) => {
+                        if let KickEvent::Chat { user, host, .. } = &mut ev {
+                            *host = !own_room.is_empty() && user.eq_ignore_ascii_case(&own_room);
+                        }
+                        send(tx, ctx, ev)
+                    }
                     None => {}
                 }
             }
@@ -182,12 +190,12 @@ fn parse(v: &Value) -> Option<Incoming> {
         "hello" => Some(Incoming::Hello { room: s(&e["room"]), me: s(&e["me"]), own: e["own"].as_bool().unwrap_or(true) }),
         "chat" => {
             let (user, text) = (s(&e["user"]), s(&e["text"]));
-            (!user.is_empty() && !text.is_empty()).then(|| Incoming::Chat(KickEvent::Chat { user, color: None, text }))
+            (!user.is_empty() && !text.is_empty()).then(|| Incoming::Chat(KickEvent::Chat { user, color: None, text, host: false }))
         }
         // A tip note counts as a chat line (as on Chaturbate), so tippers can guess too.
         "tip" => {
             let (user, text) = (s(&e["user"]), s(&e["text"]));
-            (!user.is_empty() && !text.is_empty()).then(|| Incoming::Chat(KickEvent::Chat { user, color: None, text }))
+            (!user.is_empty() && !text.is_empty()).then(|| Incoming::Chat(KickEvent::Chat { user, color: None, text, host: false }))
         }
         _ => None,
     }

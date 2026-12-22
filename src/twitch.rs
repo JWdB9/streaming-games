@@ -74,7 +74,7 @@ fn session(name: &str, tx: &Sender<ChatEvent>, stop: &AtomicBool, ctx: &eframe::
             }
             match parse(line) {
                 Some(Line::Joined) => send(tx, ctx, ChatEvent::Connected(0)),
-                Some(Line::Chat { user, color, text }) => send(tx, ctx, ChatEvent::Chat { user, color, text }),
+                Some(Line::Chat { user, color, text, host }) => send(tx, ctx, ChatEvent::Chat { user, color, text, host }),
                 Some(Line::Notice(n)) => send(tx, ctx, ChatEvent::Status(format!("Twitch: {n}"))),
                 None => {}
             }
@@ -85,7 +85,7 @@ fn session(name: &str, tx: &Sender<ChatEvent>, stop: &AtomicBool, ctx: &eframe::
 #[derive(Debug, PartialEq)]
 enum Line {
     Joined,
-    Chat { user: String, color: Option<String>, text: String },
+    Chat { user: String, color: Option<String>, text: String, host: bool },
     Notice(String),
 }
 
@@ -105,12 +105,15 @@ fn parse(line: &str) -> Option<Line> {
     match command {
         "366" => Some(Line::Joined), // end of the user list: the join worked
         "PRIVMSG" => {
-            let (_, msg) = params.split_once(" :")?;
+            let (room, msg) = params.split_once(" :")?;
             // "/me" messages come wrapped as \x01ACTION ...\x01.
             let msg = msg.strip_prefix("\u{1}ACTION ").map(|m| m.trim_end_matches('\u{1}')).unwrap_or(msg);
             let login = prefix.split('!').next().unwrap_or(prefix);
             let user = tag("display-name").unwrap_or(login).to_string();
-            Some(Line::Chat { user, color: tag("color").map(str::to_string), text: msg.to_string() })
+            // The streamer: the broadcaster badge, or the login name that is the channel's name.
+            let host = tag("badges").is_some_and(|b| b.split(',').any(|b| b.starts_with("broadcaster/")))
+                || (!login.is_empty() && room.trim().strip_prefix('#') == Some(login));
+            Some(Line::Chat { user, color: tag("color").map(str::to_string), text: msg.to_string(), host })
         }
         "NOTICE" => params.split_once(" :").map(|(_, m)| Line::Notice(m.to_string())),
         _ => None,
@@ -125,12 +128,15 @@ mod tests {
     fn parses_chat_lines() {
         assert_eq!(
             parse("@badge-info=;color=#1E90FF;display-name=JWdB9;emotes= :jwdb9!jwdb9@jwdb9.tmi.twitch.tv PRIVMSG #jwdb9 :is it liners?"),
-            Some(Line::Chat { user: "JWdB9".into(), color: Some("#1E90FF".into()), text: "is it liners?".into() })
+            Some(Line::Chat { user: "JWdB9".into(), color: Some("#1E90FF".into()), text: "is it liners?".into(), host: true })
         );
         assert_eq!(
             parse("@color=;display-name= :bob!bob@bob.tmi.twitch.tv PRIVMSG #x :\u{1}ACTION waves\u{1}"),
-            Some(Line::Chat { user: "bob".into(), color: None, text: "waves".into() })
+            Some(Line::Chat { user: "bob".into(), color: None, text: "waves".into(), host: false })
         );
+        // A viewer can't pass for the streamer with a display name.
+        assert!(matches!(parse("@badges=moderator/1;display-name=x :bob!bob@bob.tmi.twitch.tv PRIVMSG #x :!spin"), Some(Line::Chat { host: false, .. })));
+        assert!(matches!(parse("@badges=broadcaster/1,premium/1;display-name=X :x!x@x.tmi.twitch.tv PRIVMSG #x :!spin"), Some(Line::Chat { host: true, .. })));
         assert_eq!(parse(":justinfan1.tmi.twitch.tv 366 justinfan1 #jwdb9 :End of /NAMES list"), Some(Line::Joined));
     }
 }
