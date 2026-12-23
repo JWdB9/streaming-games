@@ -12,6 +12,7 @@ Games
 Start
   1. Unzip the folder anywhere and run StreamingGames.exe (keep the lists and extension folders next to it).
      Windows may say "Windows protected your PC": click More info, then Run anyway.
+     The first time, it asks if you want a shortcut on your desktop.
   2. Click Controls (top right) and fill in your chat rooms:
        Kick        your channel name (the chatroom ID is found by itself)
        Twitch      your channel name

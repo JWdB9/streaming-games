@@ -10,6 +10,7 @@ mod style;
 mod wheel;
 mod obs;
 mod stage;
+mod shortcut;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -99,6 +100,8 @@ struct Settings {
     wheel_web_lan: bool,
     /// Plum background behind the word games in OBS; off = see-through.
     obs_background: bool,
+    /// First start: ask for a desktop shortcut, until answered.
+    ask_shortcut: bool,
 }
 
 impl Default for Settings {
@@ -144,6 +147,7 @@ impl Default for Settings {
             wheel_web_key: String::new(),
             wheel_web_lan: false,
             obs_background: true,
+            ask_shortcut: false, // only set when there are no settings yet
         }
     }
 }
@@ -294,6 +298,10 @@ struct App {
     stage_ctx: egui::Context,
     /// "Copied" shows for a moment after Copy link.
     link_copied: Option<Instant>,
+    /// The desktop already had a shortcut when the program started.
+    shortcut_exists: bool,
+    /// Why making the shortcut failed.
+    shortcut_error: Option<String>,
     /// Chat names that typed !join.
     joined: Vec<String>,
     /// Winners taken off the wheel ("Take the winner off"): per tab, and last for chat names.
@@ -306,11 +314,13 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext) -> App {
+        let first_start = !settings_path().exists();
         let settings: Settings = std::fs::read_to_string(settings_path())
             .ok()
             .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
         let mut settings = settings;
+        settings.ask_shortcut |= first_start;
         settings.chaturbate_url = chaturbate::clean_url(&settings.chaturbate_url);
         let new_key = settings.stripchat_key.is_empty() || settings.wheel_web_key.is_empty();
         for key in [&mut settings.stripchat_key, &mut settings.wheel_web_key] {
@@ -370,6 +380,8 @@ impl App {
             obs_feed,
             stage_ctx,
             link_copied: None,
+            shortcut_exists: shortcut::exists(),
+            shortcut_error: None,
             joined: Vec::new(),
             won: Default::default(),
             wheel_first_pos,
@@ -427,6 +439,49 @@ impl App {
             app.save_settings();
         }
         app
+    }
+
+    /// First start: offers a shortcut on the desktop.
+    fn shortcut_question(&mut self, ctx: &egui::Context) {
+        if !self.settings.ask_shortcut || self.selftest {
+            return;
+        }
+        let mut answer = None;
+        egui::Modal::new(egui::Id::unique("shortcut_question")).frame(egui::Frame::window(&ctx.global_style()).inner_margin(18)).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.vertical_centered(|ui| {
+                let (title, text, yes) = if self.shortcut_exists {
+                    ("Update the desktop shortcut?", "Your desktop already has a Streaming Games shortcut. It can open this copy of the program from now on.", "Yes, update it")
+                } else {
+                    ("Add a shortcut to your desktop?", "Then you can start Streaming Games from there.", "Yes, add it")
+                };
+                ui.label(RichText::new(title).size(22.0).strong().color(Color32::WHITE));
+                ui.add_space(4.0);
+                ui.label(RichText::new(text).size(15.0));
+                if let Some(e) = &self.shortcut_error {
+                    ui.label(RichText::new(format!("That didn't work: {e}")).color(PINK));
+                }
+                ui.add_space(12.0);
+                ui.columns(2, |c| {
+                    let size = Vec2::new(c[0].available_width(), 40.0);
+                    let label = |t: &str| RichText::new(t).size(17.0).color(Color32::WHITE);
+                    for (ui, (text, fill, value)) in c.iter_mut().zip([(yes, RED, true), ("No thanks", SLOT, false)]) {
+                        ui.vertical_centered_justified(|ui| {
+                            if ui.add(egui::Button::new(label(text)).fill(fill).min_size(size)).clicked() {
+                                answer = Some(value);
+                            }
+                        });
+                    }
+                });
+            });
+        });
+        let Some(yes) = answer else { return };
+        if yes && let Err(e) = shortcut::create() {
+            self.shortcut_error = Some(e);
+            return;
+        }
+        self.settings.ask_shortcut = false;
+        self.save_settings();
     }
 
     fn save_settings(&self) {
@@ -1823,6 +1878,7 @@ impl eframe::App for App {
         self.side_panel(ui);
         self.guess_bar(ui);
         self.board(ui);
+        self.shortcut_question(&ctx);
         // Version number, bottom-right corner (raised by build.ps1 on every build).
         let screen = ctx.content_rect();
         ui.painter().text(
