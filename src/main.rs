@@ -129,7 +129,7 @@ impl Default for Settings {
             auto_connect: true,
             show_chat: true,
             play_local: false,
-            ignore_users: "StreamElements".into(),
+            ignore_users: IGNORED_BOTS.into(),
             wheel_items: "cookie\n2 cookies\n3 cookies".into(),
             wheel_lists: Vec::new(),
             wheel_tab: 0,
@@ -153,6 +153,13 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// A bot list that was never changed gets the bots added since.
+    fn fix_ignored_bots(&mut self) {
+        if OLD_IGNORED_BOTS.contains(&self.ignore_users.trim()) {
+            self.ignore_users = IGNORED_BOTS.into();
+        }
+    }
+
     /// Always three tabs; an older single list becomes the first one.
     fn fix_wheel_lists(&mut self) {
         if self.wheel_lists.is_empty() {
@@ -179,6 +186,10 @@ const WORD_SETS: [(&str, &str, &str); 10] = [
     ("Spanish - A1 + A2", "lists/words_es_a2.txt", "lists/base_words_es_a2.txt"),
     ("Spanish - A1 to B1", "lists/words_es_b1.txt", "lists/base_words_es_b1.txt"),
 ];
+/// Chat bots ignored from the start; Controls > Ignore changes the list.
+const IGNORED_BOTS: &str = "StreamElements, BotRix, harmony.fan, Harmony";
+/// The same list in v1.1.34 and v1.1.35.
+const OLD_IGNORED_BOTS: [&str; 2] = ["StreamElements", "StreamElements, BotRix"];
 /// Choice in the game dropdown that is no word game.
 const WHEEL: &str = "Spin Wheel";
 const CUSTOM: &str = "Custom";
@@ -360,6 +371,7 @@ impl App {
             ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
         }
 
+        settings.fix_ignored_bots();
         settings.fix_wheel_lists();
         settings.wheel_size = settings.wheel_size.clamp(wheel::MIN_SIZE, wheel::MAX_SIZE);
         settings.wheel_secs = settings.wheel_secs.clamp(2, 30);
@@ -1298,10 +1310,10 @@ impl App {
         egui::Panel::bottom("controls").frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
             let mut changed = false;
             ui.horizontal_top(|ui| {
-                // Left: one row per chat room (more platforms can be added as rows).
+                // Left: the stream: one row per chat room, the OBS link and the ignored bots.
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("CHAT ROOMS").strong().color(PINK));
-                    egui::Grid::new("chat_rooms").num_columns(5).spacing([8.0, 6.0]).show(ui, |ui| {
+                    ui.label(RichText::new("STREAM SETUP").strong().color(PINK));
+                    let rooms = egui::Grid::new("chat_rooms").num_columns(5).spacing([8.0, 6.0]).show(ui, |ui| {
                         // Kick
                         ui.label("Kick");
                         if ui.add_sized([140.0, 22.0], egui::TextEdit::singleline(&mut self.settings.channel).hint_text("channel")).paste_menu().changed() {
@@ -1397,17 +1409,26 @@ impl App {
                     });
                     ui.horizontal(|ui| {
                         changed |= ui.checkbox(&mut self.settings.auto_connect, "connect on start").changed();
-                        ui.label("Ignore:");
-                        changed |= ui
-                            .add(egui::TextEdit::singleline(&mut self.settings.ignore_users).desired_width(170.0).hint_text("bot names, comma-separated")).paste_menu()
-                            .on_hover_text("Messages from these chat names are left out of the game and the chat list")
+                        ui.separator();
+                        changed |= self.obs_row(ui);
+                    });
+                    ui.horizontal_top(|ui| {
+                        ui.label("Ignore").on_hover_text("Bots: their messages are left out of the game and the chat list");
+                        let left = ui.cursor().left() - rooms.response.rect.left();
+                        let width = (rooms.response.rect.width() - left).clamp(300.0, 520.0);
+                        changed |= egui::Frame::new()
+                            .stroke(egui::Stroke::new(1.0, PINK))
+                            .corner_radius(4.0)
+                            .show(ui, |ui| ui.add(egui::TextEdit::multiline(&mut self.settings.ignore_users).desired_rows(2).desired_width(width).hint_text("Type bot names here, separated by commas")).paste_menu())
+                            .inner
+                            .on_hover_text("Messages from these chat names are left out of the game and the chat list. Separate them with commas.")
                             .changed();
                     });
                 });
                 ui.separator();
                 // Right: game settings and buttons.
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("GAME").strong().color(PINK));
+                    ui.label(RichText::new("GAME SETUP").strong().color(PINK));
                     if self.wheel_mode() {
                         ui.disable();
                     }
@@ -1465,7 +1486,6 @@ impl App {
                             self.start_screen();
                         }
                     });
-                    changed |= self.obs_row(ui);
                 });
             });
             if changed {
@@ -1776,7 +1796,7 @@ impl App {
 fn is_ignored(list: &str, user: &str) -> bool {
     let norm = |s: &str| s.trim().trim_start_matches('@').to_lowercase();
     let user = norm(user);
-    list.split(',').map(norm).any(|n| !n.is_empty() && n == user)
+    list.split([',', '\n']).map(norm).any(|n| !n.is_empty() && n == user)
 }
 
 #[cfg(test)]
@@ -1798,10 +1818,17 @@ mod tests {
 
     #[test]
     fn ignore_list() {
-        let l = "StreamElements, Botrix";
+        for (old, new) in [("StreamElements", super::IGNORED_BOTS), ("StreamElements, BotRix", super::IGNORED_BOTS), ("", ""), ("StreamElements, me", "StreamElements, me")] {
+            let mut s = super::Settings { ignore_users: old.into(), ..Default::default() };
+            s.fix_ignored_bots();
+            assert_eq!(s.ignore_users, new);
+        }
+        let l = super::IGNORED_BOTS;
         assert!(super::is_ignored(l, "streamelements"));
         assert!(super::is_ignored(l, "@StreamElements"));
         assert!(super::is_ignored(l, "BOTRIX"));
+        assert!(super::is_ignored(l, "Harmony.fan") && super::is_ignored(l, "harmony"));
+        assert!(super::is_ignored("a,\nbob\ncarl", "bob") && super::is_ignored("a,\nbob\ncarl", "carl"));
         assert!(!super::is_ignored(l, "alice"));
         assert!(!super::is_ignored("", "alice"));
         assert_eq!(super::strip_emotes("[emote:1:KEKW] hi"), "  hi");
