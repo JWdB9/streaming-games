@@ -26,7 +26,7 @@
   // Boxes and texts of a word game, as large as fits.
   function drawGame(W, H) {
     const k = Math.min(W / st.w, H / st.h);
-    g.translate((W - st.w * k) / 2, (H - st.h * k) / 2);
+    g.translate((W - st.w * k) * (st.side ?? 0.5), (H - st.h * k) / 2);
     g.scale(k, k);
     g.textAlign = "left"; g.textBaseline = "alphabetic";
     for (const s of st.shapes) {
@@ -73,7 +73,7 @@
       moving = t < 1;
     }
     const size = Math.min(W, H), r = size / 2 * 0.97, rIn = r * 0.955, n = st.items.length;
-    g.translate(W / 2, H / 2);
+    g.translate(size / 2 + (W - size) * (st.side ?? 0.5), H / 2);
     const disc = (rad, fill) => { g.beginPath(); g.arc(0, 0, rad, 0, TAU); g.fillStyle = fill; g.fill(); };
     disc(r, "#fff");
     g.textBaseline = "middle";

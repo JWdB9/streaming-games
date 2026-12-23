@@ -38,6 +38,8 @@ pub struct Wheel {
     pub button: bool,
     /// Bright colours instead of the program's pink and plum.
     pub colorful: bool,
+    /// Side of the OBS picture the wheel is on, from 0 (left) to 1 (right).
+    pub side: f32,
     pub size: f32,
     /// Where the window is on the screen (seen by the window itself).
     pub pos: Option<Pos2>,
@@ -57,7 +59,7 @@ pub struct Wheel {
 }
 
 /// See `Wheel::mark`.
-pub type Mark = (Vec<String>, Option<(Instant, u32)>, Option<String>, u32, bool);
+pub type Mark = (Vec<String>, Option<(Instant, u32)>, Option<String>, u32, bool, u32);
 
 pub type Shared = Arc<Mutex<Wheel>>;
 
@@ -83,7 +85,7 @@ pub fn without(items: &[String], won: &[String]) -> Vec<String> {
 
 impl Wheel {
     pub fn new(size: f32) -> Wheel {
-        Wheel { items: Vec::new(), shown: false, green: false, button: true, colorful: false, size, pos: None, finished: None, spin_asked: false, open_asked: false, hwnd: 0, cut: (0, 0), winner: None, angle: 0.0, spin: None }
+        Wheel { items: Vec::new(), shown: false, green: false, button: true, colorful: false, side: 0.0, size, pos: None, finished: None, spin_asked: false, open_asked: false, hwnd: 0, cut: (0, 0), winner: None, angle: 0.0, spin: None }
     }
 
     /// The window: a square for the wheel, plus a strip for the SPIN button.
@@ -148,7 +150,7 @@ impl Wheel {
     pub fn mark(&self) -> Mark {
         let spin = self.spin.as_ref().map(|s| (s.start, s.to.to_bits()));
         let angle = if spin.is_some() { 0 } else { self.angle.to_bits() };
-        (self.items.clone(), spin, self.winner.as_ref().map(|w| w.0.clone()), angle, self.colorful)
+        (self.items.clone(), spin, self.winner.as_ref().map(|w| w.0.clone()), angle, self.colorful, self.side.to_bits())
     }
 
     /// What the OBS page draws.
@@ -156,7 +158,7 @@ impl Wheel {
         let spin = self.spin.as_ref().map(|s| serde_json::json!({ "from": s.from, "to": s.to, "secs": s.secs, "elapsed": s.start.elapsed().as_secs_f32() }));
         let n = self.items.len();
         let colors: Vec<[String; 2]> = (0..n).map(|i| slice_colors(i, n, self.colorful)).map(|(c, t)| [hex(c), hex(t)]).collect();
-        serde_json::json!({ "scene": "wheel", "items": self.items, "colors": colors, "angle": self.angle, "spin": spin, "winner": self.winner.as_ref().map(|w| &w.0) }).to_string()
+        serde_json::json!({ "scene": "wheel", "side": self.side, "items": self.items, "colors": colors, "angle": self.angle, "spin": spin, "winner": self.winner.as_ref().map(|w| &w.0) }).to_string()
     }
 
     pub fn status(&self) -> String {

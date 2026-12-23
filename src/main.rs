@@ -11,6 +11,7 @@ mod wheel;
 mod obs;
 mod stage;
 mod shortcut;
+mod tips;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ use game::{Dict, Rng};
 use modes::{GameKind, Guess, Mode, RoundCfg};
 use style::*;
 
-/// One tab of wheel items.
+/// One tab of wheel items or tip menu lines.
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 struct WheelList {
@@ -32,7 +33,7 @@ struct WheelList {
     items: String,
 }
 
-/// Tabs with wheel items.
+/// Tabs with wheel items, and with tip menus.
 const WHEEL_TABS: usize = 3;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -80,6 +81,11 @@ struct Settings {
     /// Put chat names on the wheel (they type !join) instead of the items.
     wheel_chat: bool,
     wheel_shown: bool,
+    tip_lists: Vec<WheelList>,
+    /// Tip menu in use, from 0.
+    tip_tab: usize,
+    /// Line above the tip menu; empty = none.
+    tip_title: String,
     /// Green background for OBS (Chroma Key) instead of see-through.
     wheel_green: bool,
     /// Big SPIN button under the wheel.
@@ -100,6 +106,8 @@ struct Settings {
     wheel_web_lan: bool,
     /// Plum background behind the word games in OBS; off = see-through.
     obs_background: bool,
+    /// Where the picture is in OBS: a name from OBS_SIDES.
+    obs_side: String,
     /// First start: ask for a desktop shortcut, until answered.
     ask_shortcut: bool,
 }
@@ -135,6 +143,9 @@ impl Default for Settings {
             wheel_tab: 0,
             wheel_chat: false,
             wheel_shown: false,
+            tip_lists: Vec::new(),
+            tip_tab: 0,
+            tip_title: "TIP MENU".into(),
             wheel_green: false,
             wheel_button: true,
             wheel_colorful: false,
@@ -147,6 +158,7 @@ impl Default for Settings {
             wheel_web_key: String::new(),
             wheel_web_lan: false,
             obs_background: true,
+            obs_side: OBS_SIDES[0].0.into(),
             ask_shortcut: false, // only set when there are no settings yet
         }
     }
@@ -171,6 +183,16 @@ impl Settings {
         self.wheel_lists.truncate(WHEEL_TABS);
         self.wheel_tab = self.wheel_tab.min(WHEEL_TABS - 1);
     }
+
+    /// Always three tip menus; the first one starts with an example.
+    fn fix_tip_lists(&mut self) {
+        while self.tip_lists.len() < WHEEL_TABS {
+            let items = if self.tip_lists.is_empty() { "10 say hello\n25 song request\n50 dance\n100 spin the wheel" } else { "" };
+            self.tip_lists.push(WheelList { name: format!("Menu {}", self.tip_lists.len() + 1), items: items.into() });
+        }
+        self.tip_lists.truncate(WHEEL_TABS);
+        self.tip_tab = self.tip_tab.min(WHEEL_TABS - 1);
+    }
 }
 
 /// Word list choices: (name, list of valid guesses, list of words to scramble).
@@ -192,7 +214,11 @@ const IGNORED_BOTS: &str = "StreamElements, BotRix, harmony.fan, Harmony";
 const OLD_IGNORED_BOTS: [&str; 2] = ["StreamElements", "StreamElements, BotRix"];
 /// Choice in the game dropdown that is no word game.
 const WHEEL: &str = "Spin Wheel";
+/// The other one.
+const TIP_MENU: &str = "Tip Menu";
 const CUSTOM: &str = "Custom";
+/// Places for the picture in OBS, from 0 (left) to 1 (right).
+const OBS_SIDES: [(&str, f32); 3] = [("Left", 0.0), ("Middle", 0.5), ("Right", 1.0)];
 /// Old word set names (before the levels were named as the totals they are).
 const OLD_WORD_SETS: [(&str, &str); 4] = [
     ("English - A2 level", "English - A1 + A2"),
@@ -307,6 +333,8 @@ struct App {
     obs_feed: std::sync::Arc<obs::Feed>,
     /// Hidden egui that draws the word games for OBS.
     stage_ctx: egui::Context,
+    /// How wide the round was in OBS so far: (round, reach), so it doesn't jump around.
+    stage_reach: std::cell::Cell<Option<(Instant, egui::Rangef)>>,
     /// "Copied" shows for a moment after Copy link.
     link_copied: Option<Instant>,
     /// The desktop already had a shortcut when the program started.
@@ -373,6 +401,7 @@ impl App {
 
         settings.fix_ignored_bots();
         settings.fix_wheel_lists();
+        settings.fix_tip_lists();
         settings.wheel_size = settings.wheel_size.clamp(wheel::MIN_SIZE, wheel::MAX_SIZE);
         settings.wheel_secs = settings.wheel_secs.clamp(2, 30);
         let mut the_wheel = wheel::Wheel::new(settings.wheel_size);
@@ -391,6 +420,7 @@ impl App {
             wheel_web,
             obs_feed,
             stage_ctx,
+            stage_reach: Default::default(),
             link_copied: None,
             shortcut_exists: shortcut::exists(),
             shortcut_error: None,
@@ -432,7 +462,7 @@ impl App {
             selftest: std::env::var("ANAGRAMFINDER_SELFTEST").is_ok(),
         };
         app.load_dict();
-        if app.dict.is_some() && !app.wheel_mode() {
+        if app.dict.is_some() && app.word_game() {
             app.phase = Phase::Waiting;
         }
         if app.settings.auto_connect && !app.settings.channel.trim().is_empty() {
@@ -572,6 +602,15 @@ impl App {
         self.settings.game == WHEEL
     }
 
+    fn tips_mode(&self) -> bool {
+        self.settings.game == TIP_MENU
+    }
+
+    /// A game with words and rounds is picked, not the wheel or the tip menu.
+    fn word_game(&self) -> bool {
+        !self.wheel_mode() && !self.tips_mode()
+    }
+
     /// Game mode dropdown; picking another game starts a new round of it.
     fn game_combo(&mut self, ui: &mut egui::Ui) {
         let before = self.settings.game.clone();
@@ -581,10 +620,11 @@ impl App {
             }
             ui.separator();
             ui.selectable_value(&mut self.settings.game, WHEEL.to_string(), WHEEL);
+            ui.selectable_value(&mut self.settings.game, TIP_MENU.to_string(), TIP_MENU);
         });
         if self.settings.game != before {
             self.save_settings();
-            if self.wheel_mode() || before == WHEEL {
+            if !self.word_game() || before == WHEEL || before == TIP_MENU {
                 self.start_screen();
                 self.show_controls = false;
             } else {
@@ -618,7 +658,7 @@ impl App {
     /// A fresh round when you switch game or words: after the last round that means a whole
     /// new game, so the round counter starts again at 1.
     fn new_round_or_game(&mut self) {
-        if self.wheel_mode() || matches!(self.phase, Phase::Waiting) {
+        if !self.word_game() || matches!(self.phase, Phase::Waiting) {
             // Not started yet: keep showing the START button.
         } else if matches!(self.phase, Phase::GameOver { .. }) {
             self.start_screen();
@@ -636,7 +676,7 @@ impl App {
         self.round = None;
         self.preview = None; // another example each time
         self.round_started = Instant::now();
-        self.phase = if self.dict.is_some() && !self.wheel_mode() { Phase::Waiting } else { Phase::Idle };
+        self.phase = if self.dict.is_some() && self.word_game() { Phase::Waiting } else { Phase::Idle };
     }
 
     /// START pressed: round 1, level 1, empty leaderboard, timer running.
@@ -787,6 +827,7 @@ impl App {
             w.green = self.settings.wheel_green;
             w.button = self.settings.wheel_button;
             w.colorful = self.settings.wheel_colorful;
+            w.side = self.obs_side();
             w.update(Instant::now());
             (std::mem::take(&mut w.spin_asked), w.finished.take(), w.shown, w.size, w.pos.map(|p| [p.x, p.y]))
         };
@@ -816,15 +857,20 @@ impl App {
         }
     }
 
+    fn obs_side(&self) -> f32 {
+        OBS_SIDES.iter().find(|s| s.0 == self.settings.obs_side).unwrap_or(&OBS_SIDES[0]).1
+    }
+
     /// Link for OBS; in the wheel settings and in Controls. True when a setting changed.
     fn obs_row(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
+        let side = self.settings.obs_side.clone();
         ui.horizontal(|ui| {
             ui.label("OBS:");
             let copied = self.link_copied.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
             if ui
                 .button(if copied { "Copied!" } else { "Copy link" })
-                .on_hover_text("In OBS: add a Browser source, paste this link, width 800 and height 600. It shows the game or the wheel, whichever you picked.")
+                .on_hover_text("In OBS: add a Browser source, paste this link, width 600 and height 600. It shows the game, the wheel or the tip menu, whichever you picked.")
                 .clicked()
             {
                 ui.ctx().copy_text(obs::link(&self.settings.wheel_web_key, self.settings.wheel_web_lan));
@@ -843,9 +889,20 @@ impl App {
                 self.link_copied = None;
                 self.wheel_web = obs::start(self.wheel.clone(), self.obs_feed.clone(), self.settings.wheel_web_key.clone(), self.settings.wheel_web_lan);
             }
-            if !self.wheel_mode() {
+            if self.word_game() {
                 changed |= ui.checkbox(&mut self.settings.obs_background, "Background").on_hover_text("Plum background behind the word game in OBS; off = see-through").changed();
             }
+            egui::ComboBox::from_id_salt("obs_side")
+                .selected_text(&self.settings.obs_side)
+                .width(64.0)
+                .show_ui(ui, |ui| {
+                    for (name, _) in OBS_SIDES {
+                        ui.selectable_value(&mut self.settings.obs_side, name.to_string(), name);
+                    }
+                })
+                .response
+                .on_hover_text("Side of the OBS picture everything is on: game, wheel and tip menu");
+            changed |= self.settings.obs_side != side;
             let problem = self.wheel_web.problem.lock().map(|p| p.clone()).unwrap_or_default();
             ui.label(RichText::new(problem).color(PINK));
         });
@@ -874,33 +931,15 @@ impl App {
                             self.won[slot].clear();
                         }
                     } else {
-                        let tab = self.settings.wheel_tab;
-                        // Not while it spins: the winner has to come from the list it started with.
+                        // No other tab while it spins: the winner has to come from the list it started with.
                         let spinning = wheel::lock(&self.wheel).spinning();
-                        ui.horizontal(|ui| {
-                            ui.add_enabled_ui(!spinning, |ui| {
-                                for (i, l) in self.settings.wheel_lists.iter().enumerate() {
-                                    let name = if l.name.trim().is_empty() { format!("Wheel {}", i + 1) } else { truncate(l.name.trim(), 12) };
-                                    ui.selectable_value(&mut self.settings.wheel_tab, i, name);
-                                }
-                            });
-                        });
-                        if self.settings.wheel_tab != tab {
+                        let hover = "One item per line. Type a line twice to double its chance.";
+                        let set = &mut self.settings;
+                        let (tab, edited) = list_tabs(ui, "Wheel", &mut set.wheel_lists, &mut set.wheel_tab, !spinning, 5, "one item per line", hover);
+                        if tab {
                             self.wheel_items(true);
-                            changed = true;
                         }
-                        let list = &mut self.settings.wheel_lists[self.settings.wheel_tab];
-                        ui.horizontal(|ui| {
-                            ui.label("Tab name:");
-                            changed |= ui.add(egui::TextEdit::singleline(&mut list.name).desired_width(180.0).char_limit(24)).paste_menu().changed();
-                        });
-                        egui::ScrollArea::vertical().id_salt(("wheel_items", self.settings.wheel_tab)).max_height(100.0).show(ui, |ui| {
-                            changed |= ui
-                                .add(egui::TextEdit::multiline(&mut list.items).id_salt(("items", self.settings.wheel_tab)).desired_width(260.0).desired_rows(5).hint_text("one item per line"))
-                                .paste_menu()
-                                .on_hover_text("One item per line. Type a line twice to double its chance.")
-                                .changed();
-                        });
+                        changed |= tab || edited;
                     }
                 });
                 ui.separator();
@@ -977,6 +1016,45 @@ impl App {
                 self.save_settings();
             }
         });
+    }
+
+    fn tips_panel(&mut self, ui: &mut egui::Ui) {
+        if !self.tips_mode() || self.show_controls {
+            return;
+        }
+        egui::Panel::bottom("tips_panel").frame(egui::Frame::new().fill(PANEL).inner_margin(10)).show(ui, |ui| {
+            let mut changed = false;
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("TIP MENU ITEMS").strong().color(PINK));
+                    let hover = "One line per tip: the amount first, then what they get. Example: 25 song request";
+                    let set = &mut self.settings;
+                    let (tab, edited) = list_tabs(ui, "Menu", &mut set.tip_lists, &mut set.tip_tab, true, 12, "25 song request", hover);
+                    changed |= tab || edited;
+                });
+                ui.separator();
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("TIP MENU").strong().color(PINK));
+                    ui.horizontal(|ui| {
+                        ui.label("Title:");
+                        changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.tip_title).desired_width(220.0).char_limit(40).hint_text("no title")).paste_menu().changed();
+                    });
+                    changed |= self.obs_row(ui);
+                    ui.label(RichText::new("OBS shows only the text of the tab you picked, without a background.").color(MUTED));
+                    let lines = wheel::parse_items(&self.settings.tip_lists[self.settings.tip_tab].items).len();
+                    if lines > tips::MAX_LINES {
+                        ui.label(RichText::new(format!("Only the first {} of {lines} lines fit.", tips::MAX_LINES)).color(PINK));
+                    }
+                });
+            });
+            if changed {
+                self.save_settings();
+            }
+        });
+    }
+
+    fn paint_tips(&self, p: &egui::Painter, area: Rect) {
+        tips::draw(p, area, &self.settings.tip_title, &wheel::parse_items(&self.settings.tip_lists[self.settings.tip_tab].items));
     }
 
     /// `host`: the message is from the streamer.
@@ -1169,6 +1247,8 @@ impl App {
                 let wheel = self.wheel_mode();
                 let round_label = if wheel {
                     "SPIN WHEEL".to_string()
+                } else if self.tips_mode() {
+                    "TIP MENU".to_string()
                 } else if matches!(self.phase, Phase::GameOver { .. }) {
                     "GAME OVER".to_string()
                 } else {
@@ -1179,6 +1259,8 @@ impl App {
                 if wheel {
                     let status = wheel::lock(&self.wheel).status();
                     ui.label(RichText::new(truncate(&status, 40)).size(20.0).color(PINK));
+                } else if self.tips_mode() {
+                    ui.label(RichText::new(truncate(self.settings.tip_lists[self.settings.tip_tab].name.trim(), 40)).size(20.0).color(PINK));
                 } else {
                     ui.label(RichText::new(format!("LEVEL {}", self.level)).size(24.0).strong().color(PINK));
                 }
@@ -1241,7 +1323,7 @@ impl App {
                     if ui.button(label).clicked() {
                         self.show_controls = !self.show_controls;
                     }
-                    let words = !self.wheel_mode(); // the wheel has no rounds or words
+                    let words = self.word_game(); // the wheel and the tip menu have no rounds or words
                     ui.checkbox(&mut self.settings.show_chat, "Chat").on_hover_text("Show the chat list on the right");
                     if self.settings.show_chat != chat_before {
                         self.save_settings();
@@ -1279,7 +1361,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut changed = false;
-                    if self.wheel_mode() {
+                    if !self.word_game() {
                         ui.disable();
                     }
                     changed |= ui.add(egui::DragValue::new(&mut self.settings.max_len).range(5..=12).prefix("max letters ")).changed();
@@ -1429,7 +1511,7 @@ impl App {
                 // Right: game settings and buttons.
                 ui.vertical(|ui| {
                     ui.label(RichText::new("GAME SETUP").strong().color(PINK));
-                    if self.wheel_mode() {
+                    if !self.word_game() {
                         ui.disable();
                     }
                     ui.horizontal_wrapped(|ui| {
@@ -1496,7 +1578,7 @@ impl App {
 
     /// Guess box + Enter button at the bottom of the play area, so the host can play too.
     fn guess_bar(&mut self, ui: &mut egui::Ui) {
-        if !self.settings.play_local || self.wheel_mode() {
+        if !self.settings.play_local || !self.word_game() {
             return;
         }
         egui::Panel::bottom("guess").show_separator_line(false).frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: 6, bottom: 18 })).show(ui, |ui| {
@@ -1528,7 +1610,7 @@ impl App {
 
     /// One-line leaderboard under the top bar: the best players with total and this round.
     fn leaderboard_strip(&mut self, ui: &mut egui::Ui) {
-        if self.wheel_mode() {
+        if !self.word_game() {
             return;
         }
         egui::Panel::top("leaderboard").show_separator_line(false).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 8 })).show(ui, |ui| {
@@ -1625,6 +1707,13 @@ impl App {
                 wheel::board(ui, &self.wheel);
                 return;
             }
+            if self.tips_mode() {
+                // The same shape as in OBS, in the middle.
+                let space = ui.available_rect_before_wrap();
+                let k = (space.width() / stage::SIZE.x).min(space.height() / stage::SIZE.y);
+                self.paint_tips(ui.painter(), Rect::from_center_size(space.center(), stage::SIZE * k));
+                return;
+            }
             if let Phase::GameOver { until } = self.phase {
                 self.game_over_screen(ui, until);
                 return;
@@ -1708,12 +1797,24 @@ impl App {
     fn obs_tick(&mut self) {
         if self.wheel_mode() {
             self.obs_feed.set_game(None);
+        } else if self.obs_feed.watched() && self.tips_mode() {
+            let ctx = self.stage_ctx.clone();
+            let area = Rect::from_min_size(Pos2::ZERO, stage::SIZE).shrink(20.0);
+            let picture = stage::picture(&ctx, true, self.obs_side(), |ui| {
+                let from = ui.painter().add(egui::Shape::Noop);
+                self.paint_tips(ui.painter(), area);
+                let x = stage::reach(ui, from, f32::INFINITY);
+                if x.min <= x.max {
+                    stage::shift(ui, from, f32::INFINITY, (area.width() - x.span()).max(0.0) * self.obs_side() + area.left() - x.min, area.x_range());
+                }
+            });
+            self.obs_feed.set_game(Some(picture));
         } else if self.obs_feed.watched() {
             if matches!(self.phase, Phase::Waiting) {
                 self.make_preview();
             }
             let ctx = self.stage_ctx.clone();
-            let picture = stage::picture(&ctx, !self.settings.obs_background, |ui| self.paint_stage(ui));
+            let picture = stage::picture(&ctx, !self.settings.obs_background, self.obs_side(), |ui| self.paint_stage(ui));
             self.obs_feed.set_game(Some(picture));
         } else if !self.obs_feed.has_game() {
             self.obs_feed.set_game(Some(stage::empty()));
@@ -1728,36 +1829,70 @@ impl App {
             p.rect_filled(full, 24.0, BG);
         }
         let area = full.shrink(20.0);
-        // Text after text on one line; returns where the next one starts.
-        let line = |x: f32, y: f32, t: String, size: f32, c: Color32| p.text(Pos2::new(x, y), Align2::LEFT_CENTER, t, FontId::proportional(size), c).right();
+        let side = self.obs_side();
         if let Phase::GameOver { until } = self.phase {
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| self.game_over_screen(ui, until));
             return;
         }
+        // The round, then moved to the chosen side.
+        let board = Rect::from_min_max(Pos2::new(area.left(), area.top() + 62.0), Pos2::new(area.right(), area.bottom() - 36.0));
+        let from = p.add(egui::Shape::Noop);
+        match (&self.phase, &self.round) {
+            (Phase::Waiting, _) => self.paint_preview(&p, board),
+            (_, Some(r)) => self.paint_round(r.as_ref(), &p, board),
+            _ => {}
+        }
+        let center = board.center().x;
+        let mut x = stage::reach(ui, from, center);
+        if x.min <= x.max {
+            if !matches!(self.phase, Phase::Waiting) {
+                if let Some((round, before)) = self.stage_reach.get()
+                    && round == self.round_started
+                {
+                    x = egui::Rangef::new(x.min.min(before.min), x.max.max(before.max));
+                }
+                self.stage_reach.set(Some((self.round_started, x)));
+            }
+            stage::shift(ui, from, center, area.left() + (area.width() - x.span()) * side - x.min, area.x_range());
+        }
+        // Text after text on one line; returns where the next one starts.
+        let line = |x: f32, y: f32, t: String, size: f32, c: Color32| p.text(Pos2::new(x, y), Align2::LEFT_CENTER, t, FontId::proportional(size), c).right();
         let y = area.top() + 16.0;
         let rounds = self.settings.rounds_per_game.max(1);
-        let x = line(area.left(), y, format!("ROUND {} / {rounds}", self.round_no.min(rounds)), 26.0, Color32::WHITE);
-        line(x + 16.0, y, format!("LEVEL {}", self.level), 26.0, PINK);
-        // From the right: time, goal, words found.
-        let mut right = area.right();
-        let line_left = |x: f32, t: String, size: f32, c: Color32| p.text(Pos2::new(x, y), Align2::RIGHT_CENTER, t, FontId::proportional(size), c).left();
+        // Left to right: (text, size, colour, space before it). The part from `split` on is on the right.
+        let mut head = vec![
+            (format!("ROUND {} / {rounds}", self.round_no.min(rounds)), 26.0, Color32::WHITE, 0.0),
+            (format!("LEVEL {}", self.level), 26.0, PINK, 16.0),
+        ];
+        let split = head.len();
+        if let (Phase::Playing | Phase::Results { .. }, Some(r)) = (&self.phase, &self.round) {
+            let g = r.progress();
+            head.push((g.text, 22.0, if g.met { ACCENT } else { Color32::WHITE }, 20.0));
+            if let Some(goal) = g.goal {
+                head.push((goal, 16.0, MUTED, 8.0));
+            }
+        }
         if let (Phase::Playing, Some(_)) = (&self.phase, &self.round) {
             let left = self.round_remaining();
             let secs = left.as_secs();
             let c = if secs <= 10 { PINK } else { Color32::WHITE };
-            right = line_left(right, format!("{}:{:02}", secs / 60, secs % 60), 34.0, c) - 20.0;
+            head.push((format!("{}:{:02}", secs / 60, secs % 60), 34.0, c, 20.0));
             let frac = left.as_secs_f32() / self.round_duration.as_secs_f32().max(1.0);
             let mut bar = Rect::from_min_size(Pos2::new(area.left(), y + 26.0), Vec2::new(area.width(), 6.0));
             p.rect_filled(bar, 3.0, SLOT);
             bar.set_width(area.width() * frac);
             p.rect_filled(bar, 3.0, if frac < 0.15 { RED } else { PINK });
         }
-        if let (Phase::Playing | Phase::Results { .. }, Some(r)) = (&self.phase, &self.round) {
-            let g = r.progress();
-            if let Some(goal) = g.goal {
-                right = line_left(right, goal, 16.0, MUTED) - 8.0;
+        // Smaller when it doesn't fit.
+        let wide = |part: &[(String, f32, Color32, f32)]| part.iter().map(|(t, size, c, gap)| gap + p.layout_no_wrap(t.clone(), FontId::proportional(*size), *c).size().x).sum::<f32>();
+        let k = (area.width() / wide(&head)).min(1.0);
+        let right = area.right() - wide(&head[split..]) * k;
+        let mut x = area.left();
+        for (i, (t, size, c, gap)) in head.into_iter().enumerate() {
+            if i == split {
+                x = right;
             }
-            line_left(right, g.text, 22.0, if g.met { ACCENT } else { Color32::WHITE });
+            x = line(x + gap * k, y, t, size * k, c);
         }
         // Leaderboard along the bottom.
         let y = area.bottom() - 10.0;
@@ -1777,19 +1912,44 @@ impl App {
             x = line(x + 8.0, y, truncate(name, 14), 22.0, rgb(s.color));
             x = line(x + 8.0, y, s.points.to_string(), 22.0, Color32::WHITE) + 24.0;
         }
-        let board = Rect::from_min_max(Pos2::new(area.left(), area.top() + 62.0), Pos2::new(area.right(), y - 26.0));
-        match (&self.phase, &self.round) {
-            (Phase::Waiting, _) => {
-                self.paint_preview(&p, board);
-                let plate = Rect::from_center_size(board.center(), Vec2::new(420.0, 130.0));
-                p.rect_filled(plate, 18.0, RED);
-                p.text(plate.center() - Vec2::new(0.0, 18.0), Align2::CENTER_CENTER, &self.settings.game, FontId::proportional(48.0), Color32::WHITE);
-                p.text(plate.center() + Vec2::new(0.0, 34.0), Align2::CENTER_CENTER, "Starting soon", FontId::proportional(22.0), Color32::WHITE);
-            }
-            (_, Some(r)) => self.paint_round(r.as_ref(), &p, board),
-            _ => {}
+        if matches!(self.phase, Phase::Waiting) {
+            let size = Vec2::new(420.0, 130.0);
+            let plate = Rect::from_min_size(Pos2::new(area.left() + (area.width() - size.x) * side, board.center().y - size.y / 2.0), size);
+            p.rect_filled(plate, 18.0, RED);
+            p.text(plate.center() - Vec2::new(0.0, 18.0), Align2::CENTER_CENTER, &self.settings.game, FontId::proportional(48.0), Color32::WHITE);
+            p.text(plate.center() + Vec2::new(0.0, 34.0), Align2::CENTER_CENTER, "Starting soon", FontId::proportional(22.0), Color32::WHITE);
         }
     }
+}
+
+/// Three tabs, each with a name and a list of lines (wheel items, tip menus). Returns whether
+/// another tab was picked and whether something was typed. `may_switch`: the tabs can be clicked.
+#[allow(clippy::too_many_arguments)]
+fn list_tabs(ui: &mut egui::Ui, kind: &str, lists: &mut [WheelList], tab: &mut usize, may_switch: bool, rows: usize, hint: &str, hover: &str) -> (bool, bool) {
+    let before = *tab;
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(may_switch, |ui| {
+            for (i, l) in lists.iter().enumerate() {
+                let name = if l.name.trim().is_empty() { format!("{kind} {}", i + 1) } else { truncate(l.name.trim(), 12) };
+                ui.selectable_value(tab, i, name);
+            }
+        });
+    });
+    let list = &mut lists[*tab];
+    ui.horizontal(|ui| {
+        ui.label("Tab name:");
+        changed |= ui.add(egui::TextEdit::singleline(&mut list.name).desired_width(180.0).char_limit(24)).paste_menu().changed();
+    });
+    let height = rows as f32 * 15.0 + 10.0;
+    egui::ScrollArea::vertical().id_salt((kind, "scroll", *tab)).max_height(height).min_scrolled_height(height).show(ui, |ui| {
+        changed |= ui
+            .add(egui::TextEdit::multiline(&mut list.items).id_salt((kind, "items", *tab)).desired_width(260.0).desired_rows(rows).hint_text(hint))
+            .paste_menu()
+            .on_hover_text(hover)
+            .changed();
+    });
+    (*tab != before, changed)
 }
 
 /// True if `user` is in the comma-separated `list` (case and a leading @ ignored).
@@ -1814,6 +1974,19 @@ mod tests {
         let mut s: super::Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         s.fix_wheel_lists();
         assert_eq!((s.wheel_lists[0].items.as_str(), s.wheel_lists[1].items.as_str(), s.wheel_tab), ("", "a\nb", 1));
+    }
+
+    #[test]
+    fn tip_tabs() {
+        let mut s = super::Settings::default();
+        s.fix_tip_lists();
+        assert_eq!((s.tip_lists.len(), s.tip_lists[2].name.as_str()), (3, "Menu 3"));
+        // Saved and loaded again: an emptied first menu stays empty.
+        s.tip_lists[0].items.clear();
+        s.tip_tab = 7;
+        let mut s: super::Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        s.fix_tip_lists();
+        assert_eq!((s.tip_lists[0].items.as_str(), s.tip_tab), ("", 2));
     }
 
     #[test]
@@ -1902,6 +2075,7 @@ impl eframe::App for App {
         self.leaderboard_strip(ui);
         self.controls(ui);
         self.wheel_panel(ui);
+        self.tips_panel(ui);
         self.side_panel(ui);
         self.guess_bar(ui);
         self.board(ui);
