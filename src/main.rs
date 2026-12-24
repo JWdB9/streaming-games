@@ -86,6 +86,8 @@ struct Settings {
     tip_tab: usize,
     /// Line above the tip menu; empty = none.
     tip_title: String,
+    /// Text size of the tip menu in percent.
+    tip_size: u32,
     /// Green background for OBS (Chroma Key) instead of see-through.
     wheel_green: bool,
     /// Big SPIN button under the wheel.
@@ -106,7 +108,7 @@ struct Settings {
     wheel_web_lan: bool,
     /// Plum background behind the word games in OBS; off = see-through.
     obs_background: bool,
-    /// Where the picture is in OBS: a name from OBS_SIDES.
+    /// Where the tip menu is in OBS: a name from OBS_SIDES. The rest is always in the middle.
     obs_side: String,
     /// First start: ask for a desktop shortcut, until answered.
     ask_shortcut: bool,
@@ -146,6 +148,7 @@ impl Default for Settings {
             tip_lists: Vec::new(),
             tip_tab: 0,
             tip_title: "TIP MENU".into(),
+            tip_size: 100,
             wheel_green: false,
             wheel_button: true,
             wheel_colorful: false,
@@ -333,8 +336,8 @@ struct App {
     obs_feed: std::sync::Arc<obs::Feed>,
     /// Hidden egui that draws the word games for OBS.
     stage_ctx: egui::Context,
-    /// How wide the round was in OBS so far: (round, reach), so it doesn't jump around.
-    stage_reach: std::cell::Cell<Option<(Instant, egui::Rangef)>>,
+    /// The text size the tip menu was last drawn at (1 is normal).
+    tip_used: std::cell::Cell<f32>,
     /// "Copied" shows for a moment after Copy link.
     link_copied: Option<Instant>,
     /// The desktop already had a shortcut when the program started.
@@ -420,7 +423,7 @@ impl App {
             wheel_web,
             obs_feed,
             stage_ctx,
-            stage_reach: Default::default(),
+            tip_used: std::cell::Cell::new(1.0),
             link_copied: None,
             shortcut_exists: shortcut::exists(),
             shortcut_error: None,
@@ -857,7 +860,11 @@ impl App {
         }
     }
 
+    /// Only the tip menu can be at a side; the games and the wheel are in the middle.
     fn obs_side(&self) -> f32 {
+        if !self.tips_mode() {
+            return 0.5;
+        }
         OBS_SIDES.iter().find(|s| s.0 == self.settings.obs_side).unwrap_or(&OBS_SIDES[0]).1
     }
 
@@ -892,16 +899,18 @@ impl App {
             if self.word_game() {
                 changed |= ui.checkbox(&mut self.settings.obs_background, "Background").on_hover_text("Plum background behind the word game in OBS; off = see-through").changed();
             }
-            egui::ComboBox::from_id_salt("obs_side")
-                .selected_text(&self.settings.obs_side)
-                .width(64.0)
-                .show_ui(ui, |ui| {
-                    for (name, _) in OBS_SIDES {
-                        ui.selectable_value(&mut self.settings.obs_side, name.to_string(), name);
-                    }
-                })
-                .response
-                .on_hover_text("Side of the OBS picture everything is on: game, wheel and tip menu");
+            if self.tips_mode() {
+                egui::ComboBox::from_id_salt("obs_side")
+                    .selected_text(&self.settings.obs_side)
+                    .width(64.0)
+                    .show_ui(ui, |ui| {
+                        for (name, _) in OBS_SIDES {
+                            ui.selectable_value(&mut self.settings.obs_side, name.to_string(), name);
+                        }
+                    })
+                    .response
+                    .on_hover_text("Side of the OBS picture the tip menu is on");
+            }
             changed |= self.settings.obs_side != side;
             let problem = self.wheel_web.problem.lock().map(|p| p.clone()).unwrap_or_default();
             ui.label(RichText::new(problem).color(PINK));
@@ -1039,6 +1048,19 @@ impl App {
                         ui.label("Title:");
                         changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.tip_title).desired_width(220.0).char_limit(40).hint_text("no title")).paste_menu().changed();
                     });
+                    ui.horizontal(|ui| {
+                        ui.label("Text size:");
+                        let size = ui.add(egui::Slider::new(&mut self.settings.tip_size, 40..=200).step_by(5.0).suffix("%"));
+                        changed |= size.drag_stopped() || (size.changed() && !size.dragged());
+                        if ui.button("Reset").clicked() {
+                            self.settings.tip_size = 100;
+                            changed = true;
+                        }
+                        let used = (self.tip_used.get() * 100.0).round() as u32;
+                        if used < self.settings.tip_size {
+                            ui.label(RichText::new(format!("{used}% is the largest that fits")).color(MUTED));
+                        }
+                    });
                     changed |= self.obs_row(ui);
                     ui.label(RichText::new("OBS shows only the text of the tab you picked, without a background.").color(MUTED));
                     let lines = wheel::parse_items(&self.settings.tip_lists[self.settings.tip_tab].items).len();
@@ -1053,8 +1075,12 @@ impl App {
         });
     }
 
-    fn paint_tips(&self, p: &egui::Painter, area: Rect) {
-        tips::draw(p, area, &self.settings.tip_title, &wheel::parse_items(&self.settings.tip_lists[self.settings.tip_tab].items));
+    /// The tip menu in the square picture `full`.
+    fn paint_tips(&self, p: &egui::Painter, full: Rect) {
+        let set = &self.settings;
+        let items = wheel::parse_items(&set.tip_lists[set.tip_tab].items);
+        let scale = set.tip_size.clamp(40, 200) as f32 / 100.0;
+        self.tip_used.set(tips::draw(p, tips::room(full), &set.tip_title, &items, scale, self.obs_side() == 1.0));
     }
 
     /// `host`: the message is from the streamer.
@@ -1753,13 +1779,17 @@ impl App {
         let results = matches!(self.phase, Phase::Results { .. });
 
         // Big tile row (the mode decides what it shows).
-        let mut msg_y = r.draw_top(painter, area, results) + 18.0;
+        let top = r.draw_top(painter, area, results);
+        let below = r.line_below();
+        let mut msg_y = if below.is_some() { area.bottom() - if results { 60.0 } else { 30.0 } } else { top + 18.0 };
+        let play_bottom = if below.is_some() { msg_y - 4.0 } else { area.bottom() };
 
         // Banner / results line.
         let banner_text = match &self.phase {
             Phase::Results { passed, .. } => Some((r.result_banner(*passed, self.level), if *passed { ACCENT } else { Color32::WHITE })),
             _ => self.banner.as_ref().filter(|b| b.2.elapsed() < Duration::from_secs(5)).map(|b| (b.0.clone(), b.1)),
-        };
+        }
+        .or_else(|| below.clone().map(|t| (t, Color32::WHITE)));
         if let Some((t, c)) = banner_text {
             painter.text(Pos2::new(area.center().x, msg_y + 12.0), Align2::CENTER_CENTER, t, FontId::proportional(24.0), c);
         }
@@ -1779,7 +1809,8 @@ impl App {
         }
 
         // The rest of the play area.
-        let space = Rect::from_min_max(Pos2::new(area.left(), msg_y + 40.0), area.max);
+        let play_top = if below.is_some() { top } else { msg_y + 40.0 };
+        let space = Rect::from_min_max(Pos2::new(area.left(), play_top), Pos2::new(area.right(), play_bottom));
         r.draw_body(painter, space, results);
     }
 
@@ -1788,8 +1819,15 @@ impl App {
         if let Some((_, m)) = &self.preview {
             let mut p = painter.clone();
             p.set_opacity(0.25);
-            let y = m.draw_top(&p, area, false) + 58.0;
-            m.draw_body(&p, Rect::from_min_max(Pos2::new(area.left(), y), area.max), false);
+            let mut space = area;
+            space.min.y = m.draw_top(&p, area, false);
+            if let Some(t) = m.line_below() {
+                space.max.y -= 34.0;
+                p.text(Pos2::new(area.center().x, area.bottom() - 18.0), Align2::CENTER_CENTER, t, FontId::proportional(24.0), Color32::WHITE);
+            } else {
+                space.min.y += 58.0;
+            }
+            m.draw_body(&p, space, false);
         }
     }
 
@@ -1799,13 +1837,14 @@ impl App {
             self.obs_feed.set_game(None);
         } else if self.obs_feed.watched() && self.tips_mode() {
             let ctx = self.stage_ctx.clone();
-            let area = Rect::from_min_size(Pos2::ZERO, stage::SIZE).shrink(20.0);
+            let full = Rect::from_min_size(Pos2::ZERO, stage::SIZE);
+            let area = tips::room(full);
             let picture = stage::picture(&ctx, true, self.obs_side(), |ui| {
                 let from = ui.painter().add(egui::Shape::Noop);
-                self.paint_tips(ui.painter(), area);
-                let x = stage::reach(ui, from, f32::INFINITY);
+                self.paint_tips(ui.painter(), full);
+                let x = stage::reach(ui, from);
                 if x.min <= x.max {
-                    stage::shift(ui, from, f32::INFINITY, (area.width() - x.span()).max(0.0) * self.obs_side() + area.left() - x.min, area.x_range());
+                    stage::shift(ui, from, (area.width() - x.span()).max(0.0) * self.obs_side() + area.left() - x.min);
                 }
             });
             self.obs_feed.set_game(Some(picture));
@@ -1829,31 +1868,15 @@ impl App {
             p.rect_filled(full, 24.0, BG);
         }
         let area = full.shrink(20.0);
-        let side = self.obs_side();
         if let Phase::GameOver { until } = self.phase {
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| self.game_over_screen(ui, until));
             return;
         }
-        // The round, then moved to the chosen side.
         let board = Rect::from_min_max(Pos2::new(area.left(), area.top() + 62.0), Pos2::new(area.right(), area.bottom() - 36.0));
-        let from = p.add(egui::Shape::Noop);
         match (&self.phase, &self.round) {
             (Phase::Waiting, _) => self.paint_preview(&p, board),
             (_, Some(r)) => self.paint_round(r.as_ref(), &p, board),
             _ => {}
-        }
-        let center = board.center().x;
-        let mut x = stage::reach(ui, from, center);
-        if x.min <= x.max {
-            if !matches!(self.phase, Phase::Waiting) {
-                if let Some((round, before)) = self.stage_reach.get()
-                    && round == self.round_started
-                {
-                    x = egui::Rangef::new(x.min.min(before.min), x.max.max(before.max));
-                }
-                self.stage_reach.set(Some((self.round_started, x)));
-            }
-            stage::shift(ui, from, center, area.left() + (area.width() - x.span()) * side - x.min, area.x_range());
         }
         // Text after text on one line; returns where the next one starts.
         let line = |x: f32, y: f32, t: String, size: f32, c: Color32| p.text(Pos2::new(x, y), Align2::LEFT_CENTER, t, FontId::proportional(size), c).right();
@@ -1914,7 +1937,7 @@ impl App {
         }
         if matches!(self.phase, Phase::Waiting) {
             let size = Vec2::new(420.0, 130.0);
-            let plate = Rect::from_min_size(Pos2::new(area.left() + (area.width() - size.x) * side, board.center().y - size.y / 2.0), size);
+            let plate = Rect::from_center_size(board.center(), size);
             p.rect_filled(plate, 18.0, RED);
             p.text(plate.center() - Vec2::new(0.0, 18.0), Align2::CENTER_CENTER, &self.settings.game, FontId::proportional(48.0), Color32::WHITE);
             p.text(plate.center() + Vec2::new(0.0, 34.0), Align2::CENTER_CENTER, "Starting soon", FontId::proportional(22.0), Color32::WHITE);

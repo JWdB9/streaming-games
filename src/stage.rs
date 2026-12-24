@@ -28,16 +28,12 @@ pub fn empty() -> String {
 }
 
 /// What was drawn on `ui`'s layer from shape `from` on: how far it reaches from left to right.
-/// Messages (texts in the middle, `center`) don't count: `shift` can move them on their own.
-pub fn reach(ui: &egui::Ui, from: ShapeIdx, center: f32) -> Rangef {
+pub fn reach(ui: &egui::Ui, from: ShapeIdx) -> Rangef {
     let mut x = Rangef::NOTHING;
     ui.ctx().graphics(|g| {
         for s in g.get(ui.layer_id()).into_iter().flat_map(|l| l.all_entries()).skip(from.0) {
             let b = s.shape.visual_bounding_rect();
-            if !b.is_finite() || b.width() <= 0.0 {
-                continue;
-            }
-            if !(matches!(s.shape, Shape::Text(_)) && (b.center().x - center).abs() < 2.0) {
+            if b.is_finite() && b.width() > 0.0 {
                 x = Rangef::new(x.min.min(b.left()), x.max.max(b.right()));
             }
         }
@@ -45,20 +41,12 @@ pub fn reach(ui: &egui::Ui, from: ShapeIdx, center: f32) -> Rangef {
     x
 }
 
-/// Moves the same shapes sideways by `by`; messages are then kept inside `room`.
-pub fn shift(ui: &egui::Ui, from: ShapeIdx, center: f32, by: f32, room: Rangef) {
+/// Moves the same shapes sideways by `by`.
+pub fn shift(ui: &egui::Ui, from: ShapeIdx, by: f32) {
     ui.ctx().graphics_mut(|g| {
         let list = g.entry(ui.layer_id());
         for i in from.0..list.next_idx().0 {
-            list.mutate_shape(ShapeIdx(i), |s| {
-                let b = s.shape.visual_bounding_rect();
-                let mut by = by;
-                if matches!(s.shape, Shape::Text(_)) && (b.center().x - center).abs() < 2.0 {
-                    by += (room.min - b.left() - by).max(0.0);
-                    by -= (b.right() + by - room.max).max(0.0);
-                }
-                s.shape.transform(TSTransform::from_translation(Vec2::new(by, 0.0)));
-            });
+            list.mutate_shape(ShapeIdx(i), |s| s.shape.transform(TSTransform::from_translation(Vec2::new(by, 0.0))));
         }
     });
 }

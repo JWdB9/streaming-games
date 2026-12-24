@@ -1,5 +1,5 @@
 //! Word Search: a letter grid hides words from the list; chat types the words they spot.
-//! Found words light up in the grid and fill in their slots with the finder's name.
+//! Found words light up in the grid; a line below it tells how many are left.
 
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use crate::style::*;
 struct Placed {
     word: String,
     cells: Vec<usize>,
-    found: Option<(String, [u8; 3])>,
+    found: bool,
     hinted: bool,
 }
 
@@ -70,7 +70,7 @@ impl WordSearch {
             let mut words = Vec::new();
             for w in chosen {
                 if let Some(cells) = place(&mut grid, n, w, dirs, rng) {
-                    words.push(Placed { word: w.to_string(), cells, found: None, hinted: false });
+                    words.push(Placed { word: w.to_string(), cells, found: false, hinted: false });
                 }
             }
             if words.len() < count.min(6) {
@@ -86,12 +86,12 @@ impl WordSearch {
     }
 
     fn found_count(&self) -> usize {
-        self.words.iter().filter(|w| w.found.is_some()).count()
+        self.words.iter().filter(|w| w.found).count()
     }
 
-    /// Marks the first letter of a random unfound word in the grid and its slot.
+    /// Marks the first letter of a random unfound word in the grid.
     fn give_hint(&mut self, rng: &mut Rng) {
-        let open: Vec<usize> = (0..self.words.len()).filter(|&i| self.words[i].found.is_none() && !self.words[i].hinted).collect();
+        let open: Vec<usize> = (0..self.words.len()).filter(|&i| !self.words[i].found && !self.words[i].hinted).collect();
         if !open.is_empty() {
             let i = open[rng.below(open.len())];
             self.words[i].hinted = true;
@@ -129,11 +129,11 @@ impl Mode for WordSearch {
         Progress { text: format!("{found} / {} words", self.words.len()), goal: Some(format!("(goal {need})")), met: found >= need }
     }
 
-    fn guess(&mut self, word: &str, user: &str, color: [u8; 3], _time_left: f32) -> Guess {
+    fn guess(&mut self, word: &str, _user: &str, _color: [u8; 3], _time_left: f32) -> Guess {
         match self.words.iter_mut().find(|p| p.word == word) {
-            Some(p) if p.found.is_some() => Guess::Already,
+            Some(p) if p.found => Guess::Already,
             Some(p) => {
-                p.found = Some((user.to_string(), color));
+                p.found = true;
                 Guess::New { points: p.word.len() as u32, counts_word: true, banner: None }
             }
             None => Guess::Miss,
@@ -148,7 +148,7 @@ impl Mode for WordSearch {
     }
 
     fn complete(&self) -> bool {
-        self.words.iter().all(|w| w.found.is_some())
+        self.words.iter().all(|w| w.found)
     }
 
     fn passed(&self) -> bool {
@@ -164,32 +164,30 @@ impl Mode for WordSearch {
     }
 
     fn draw_top(&self, _painter: &Painter, area: Rect, _results: bool) -> f32 {
-        // No tile row: the grid starts right under the banner line.
-        area.top() - 14.0
+        // No tile row, and the messages go below the grid.
+        area.top()
+    }
+
+    fn line_below(&self) -> Option<String> {
+        Some(match self.words.len() - self.found_count() {
+            0 => "All words found!".into(),
+            1 => "1 word left".into(),
+            left => format!("{left} words left"),
+        })
     }
 
     fn draw_body(&self, painter: &Painter, area: Rect, results: bool) {
         let n = self.n as f32;
-        let longest = self.words.iter().map(|p| p.word.len()).max().unwrap_or(4) as f32;
-        // Word slots on the right, the grid in the rest.
-        // When the area is narrow (chat shown), the word list gets smaller so the grid keeps its size.
-        // Narrower still (OBS): the finder's name goes under the word instead of beside it.
-        let under = area.width() < 800.0;
-        let (row, names_w) = if under { (1.8, 0.0) } else { (1.5, 110.0) };
-        let slot_box = 24.0f32
-            .min((area.height() - 10.0) / (self.words.len() as f32 * row))
-            .min(((area.width() * if under { 0.36 } else { 0.32 } - names_w) / longest - 2.0).max(14.0));
-        let slots_w = longest * (slot_box + 2.0) + names_w;
-        let grid_w = (area.width() - slots_w - 30.0).max(200.0);
-        let cell = (area.height() / n).min(grid_w / n).min(48.0).floor();
-        let gx = area.left() + (grid_w - cell * n) / 2.0;
+        // The grid gets all the space there is.
+        let cell = (area.height() / n).min(area.width() / n).floor().max(8.0);
+        let gx = area.center().x - cell * n / 2.0;
         let gy = area.top();
 
         let mut cell_fill = vec![SLOT; self.grid.len()];
         let mut cell_text = vec![Color32::WHITE; self.grid.len()];
         let mut cell_ring: Vec<Option<Color32>> = vec![None; self.grid.len()];
         for p in &self.words {
-            if p.found.is_some() {
+            if p.found {
                 for &c in &p.cells {
                     cell_fill[c] = RED;
                 }
@@ -210,36 +208,6 @@ impl Mode for WordSearch {
             painter.text(rect.center(), Align2::CENTER_CENTER, crate::game::show(ch), FontId::proportional(rect.width() * 0.78), cell_text[i]);
             if let Some(c) = cell_ring[i] {
                 painter.rect_stroke(rect, cell * 0.15, Stroke::new(3.0, c), StrokeKind::Inside);
-            }
-        }
-
-        // Slots: one row per hidden word.
-        let sx = gx + cell * n + 30.0;
-        for (r, p) in self.words.iter().enumerate() {
-            let y = gy + r as f32 * slot_box * row;
-            for (i, ch) in p.word.chars().enumerate() {
-                let rect = Rect::from_min_size(Pos2::new(sx + i as f32 * (slot_box + 2.0), y), Vec2::splat(slot_box));
-                let (fill, text) = match (&p.found, results) {
-                    (Some(_), _) => (RED, Some((ch, Color32::WHITE))),
-                    (None, true) => (SLOT, Some((ch, PINK))),
-                    (None, false) if i == 0 && p.hinted => (SLOT, Some((ch, PINK))),
-                    _ => (SLOT, None),
-                };
-                small_box(painter, rect, text, fill);
-            }
-            if let Some((user, color)) = &p.found {
-                let (at, align) = if under {
-                    (Pos2::new(sx, y + slot_box), Align2::LEFT_TOP)
-                } else {
-                    (Pos2::new(sx + longest * (slot_box + 2.0) + 8.0, y + slot_box / 2.0), Align2::LEFT_CENTER)
-                };
-                painter.text(
-                    at,
-                    align,
-                    truncate(user, 14),
-                    FontId::proportional((slot_box * 0.6).max(11.0)),
-                    rgb(*color),
-                );
             }
         }
     }

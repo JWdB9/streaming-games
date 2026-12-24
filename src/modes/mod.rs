@@ -91,6 +91,11 @@ pub trait Mode {
     fn draw_top(&self, painter: &Painter, area: Rect, results: bool) -> f32;
     /// Draws the rest of the play area.
     fn draw_body(&self, painter: &Painter, area: Rect, results: bool);
+    /// A line below the play area. A game that has one shows the messages there too, so the play
+    /// area gets the space above.
+    fn line_below(&self) -> Option<String> {
+        None
+    }
     /// Line shown on the results screen.
     fn result_banner(&self, passed: bool, next_level: u32) -> String;
 }

@@ -19,10 +19,10 @@ Pick **Spin Wheel** in the game list in the top bar, type your prizes (one per l
 - It can also hold the names of viewers who type `!join`, take each winner off, and use a green background.
 
 ## Tip menu
-Pick **Tip Menu** in the game list and type one line per tip, the amount first: `25 song request`. Three tabs keep three separate menus. In OBS only the text shows, without a background.
+Pick **Tip Menu** in the game list and type one line per tip, the amount first: `25 song request`. Three tabs keep three separate menus, and *Text size* makes the text smaller or larger. In OBS only the text shows, without a background.
 
 ## OBS
-*Copy link* (in Controls, or below the wheel and the tip menu) gives a link for a Browser source, 600 × 600. It shows the game, the wheel or the tip menu, whichever you picked, without buttons or settings, also while the program is minimized. Untick *Background* to make the word games see-through; the wheel and the tip menu always are. *Left / Middle / Right* chooses the side of the picture it is on. Tick *Also other PCs* to use the link from another computer in the same network. The page is read-only and needs the key in the link.
+*Copy link* (in Controls, or below the wheel and the tip menu) gives a link for a Browser source, 600 × 600. It shows the game, the wheel or the tip menu, whichever you picked, without buttons or settings, also while the program is minimized. Untick *Background* to make the word games see-through; the wheel and the tip menu always are. *Left / Middle / Right* chooses the side of the picture the tip menu is on. Tick *Also other PCs* to use the link from another computer in the same network. The page is read-only and needs the key in the link.
 
 ## Chat rooms
 Open **Controls** and fill in:
